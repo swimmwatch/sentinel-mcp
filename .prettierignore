@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vitest/
+coverage/
+artifacts/
+.agents/
+.scratch/
+package-lock.json
+docs/agents/

@@ -1,0 +1,14 @@
+/node_modules/
+/dist/
+/.vitest/
+/coverage/
+/artifacts/
+*.tsbuildinfo
+*.log
+*.tgz
+.DS_Store
+.idea/
+/.scratch/
+.env
+.env.*
+!.env.example
