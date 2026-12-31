@@ -10,7 +10,7 @@ The owner ordered the trial and confirmed automatic mode on 2026-12-31 at 15:09:
 
 | Role | Model | Effort | Verification |
 | --- | --- | --- | --- |
-| Ordinary | `openai-codex/gpt-6.2-sol` | `high` | Confirmed for the native claim; `lastUsed` and `next` confirmed for the facts step |
+| Ordinary | `openai-codex/gpt-6.2-sol` | `high` | Confirmed for the native claim; `lastUsed` and `next` confirmed for facts and implementation |
 | Complex | `openai-codex/gpt-6.2-sol` | `xhigh` | Approved, not applied in this step |
 | Implementer | `openai-codex/gpt-6.2-sol` | `high` | Catalog verified; effort requested only |
 | Reviewer | `openai-codex/gpt-6.2-sol` | `xhigh` | Catalog verified; effort requested only |
@@ -68,7 +68,29 @@ Use the [documented version range filter](https://docs.github.com/en/code-securi
 
 The trial exposed two evidence gaps: a green Dependabot PR did not prove API compatibility, and the local workflow lint is not a hosted Dependabot run. Use the direct compiler/runtime probe and the documented range check respectively. An initial API candidate was already backported to Node 24, so the recorded reproduction uses the verified missing API instead. These are check choices for this Task, not changes to project rules.
 
+## Implementation self-check
+
+| Rule | Code | Test or direct check |
+| --- | --- | --- |
+| Acceptance 1: change only the four planned files; use the six exact dev releases; keep Vitest and its V8 provider aligned | [Manifest](../../package.json#L51-L74) and [lockfile](../../package-lock.json#L17-L37); six direct entries and four required Vitest transitives changed | Staged diff and comparison with PR #2; locked `npm ci`; `npm ls --depth=0`; peer ranges checked; existing `npm run test:coverage` runs the pair |
+| Acceptance 1: keep Node 24 types, the locked TypeScript alias/compiler, MCP SDKs, the production dependency graph and source | [Node types](../../package-lock.json#L887-L895), [compiler](../../package-lock.json#L1149-L1159), [TypeScript alias and ESLint peer](../../package-lock.json#L3718-L3754), and [MCP pins](../../package.json#L51-L75) unchanged | Exact comparison of protected lock entries and all four production lock entries to `origin/main`; no server or runtime files in the diff |
+| Facts and acceptance 1: replace only the two setup-node pins; preserve the supported Node version, job policy and other action pins | [Matrix job](../../.github/workflows/ci.yml#L22-L33) and [repository job](../../.github/workflows/ci.yml#L50-L59) | Exact workflow comparison after substituting the two official tag SHAs; `npm run lint:workflows` |
+| Acceptance 2: filter only `@types/node` stable majors 25 and higher for the root npm entry; preserve 24.x eligibility, grouping and schedules | [Dependabot rule](../../.github/dependabot.yml#L3-L24) | Parsed YAML matches the base plus one documented rule. Range probe: `24.19.5` and `24.20.0` eligible; `25.0.0`, `26.6.12` and `27.0.0` filtered. No hosted Dependabot run was triggered |
+| Acceptance 3: keep the current lint policy and coverage thresholds; install and run the local gates without weakening checks | [ESLint policy](../../eslint.config.js), [thresholds](../../vitest.config.ts#L21-L27), and npm scripts unchanged | `npm run check`, `npm run test:coverage`, `npm run security`, and `npm run lint:workflows`; the PR `required` job belongs to a later step |
+| Acceptance 4: keep installed behavior and redaction, with no new tests for external dependencies | Existing [packed-module suite](../../tests/e2e/package.test.ts) and [command integration tests](../../tests/integration/command.test.ts#L48-L64) unchanged | `npm run check` exercises both suites. The separate installed-product check is next and was not run in this step |
+
+## Implementation evidence
+
+- The implementation commit is `bfc6a6deea4bcc85fdbf24d7b3cf9f4449c1e583`; the fixed review base was `origin/main` at `2c8af39a821bf65d6c4d33a26bcc65075f850d95`. Both referenced Dependabot heads were checked again and had not changed. Only the four planned implementation files changed.
+- On Node `24.22.3` and npm `11.19.1`, `npm ci --ignore-scripts --no-audit --no-fund` installed 213 packages; `npm ls --depth=0` reported no problems. `npm run check` passed with 134 unit/integration tests and 8 distribution tests. `npm run test:coverage` passed with 98.72% lines, 96.13% statements, 97.29% functions and 87.5% branches. No thresholds or ESLint rules changed.
+- `npm run security` passed: audit found 0 vulnerabilities; npm verified 213 registry signatures and 95 attestations. `npm run lint:workflows` passed both actionlint and zizmor. Staged diff checks, the production lock comparison, the Dependabot range probe and the Conventional Commit checks passed. First gate outputs are retained under `.local/qa/snt-4/coordinator/`.
+- Requested for implementation: one implementer (`openai-codex/gpt-6.2-sol`, `high`) and two independent reviewers (`openai-codex/gpt-6.2-sol`, `xhigh`, one for Standards and one for Spec). Researcher and simple counts: 0. Child efforts are recorded as requested, not separately verified.
+- Trial friction: npm's first lock regeneration also moved compatible Vite/Rolldown and `magic-string` releases. Kept their original compatible entries; a second package-lock-only pass stayed stable, and the locked install and full gates passed. The review also exposed that acceptance criteria are not a recorded self-check; the table above maps those criteria to the combined change and existing checks.
+- The general development guide still accurately describes grouping and cooldown. Keep the package-specific cutoff in this record and the configuration rather than extending the agreed diff. Any future change to `engines.node` should update this `@types/node` ignore boundary in the same change; the documented SemVer probe shows how to verify it. No bot PR was changed or closed. The separate installed-product check, Task PR and CI are not part of this step.
+- Standards: two minor findings (self-check evidence and where to document the cutoff) closed after one read-only follow-up by the same reviewer. Spec: no findings. No critical or major findings on either axis and no finding remains open.
+
 ## Comments
 
 - 2026-12-31T12:13:16Z: Before the first push, issue #4 was open and in Queue on the owner’s board, with no GitHub blockers. The workflow matched `origin/main`, `task-snt-4` was free, and zero of one active runs were in use. The locked install with `npm ci --ignore-scripts --no-audit --no-fund` succeeded (213 packages). The GitHub CLI was not on the default search path; the documented search path was used for the commands without changing any settings.
 - 2026-12-31T12:20:06Z: Recorded the facts, reproduction and acceptance criteria for the short route. The version and runtime probes ran; combined-change checks were not run because implementation has not started. No change was made to the card or the proposal PRs.
+- 2026-12-31T12:31:11Z: Implemented the agreed development-tool update, reviewed the staged change and runtime graph, and passed all required local gates on the combined change. Added the implementation self-check without widening the implementation diff.
