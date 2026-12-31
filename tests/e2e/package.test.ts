@@ -1,45 +1,118 @@
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import process from 'node:process';
-import { expect, test } from 'vitest';
-import { temporaryWorkspace } from '@tests/helpers/workspace.js';
+import { text } from 'node:stream/consumers';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
+import { installPackedPackage } from '@tests/helpers/installed-package.js';
+import { initializeRequest } from '@tests/helpers/protocol.js';
+import { createWorkspace } from '@tests/helpers/workspace.js';
+import manifest from '../../package.json' with { type: 'json' };
 
-interface PackedPackage {
-  readonly filename: string;
-  readonly files: readonly { readonly path: string }[];
-}
-
+const processTimeoutMs = 10_000;
 const packagedFile = /^(?:dist\/.+|LICENSE|README\.md|package\.json)$/u;
+const workspace = createWorkspace();
+let installed: ReturnType<typeof installPackedPackage>;
 
-function runNode(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
-  return spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 30_000 });
+beforeAll(() => {
+  installed = installPackedPackage(workspace.root);
+}, 60_000);
+
+afterAll(() => {
+  workspace.remove();
+});
+
+/** Start the installed command with an empty environment and wait for the initialize response. */
+async function startServer() {
+  const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env: {} });
+  onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+  const closed = once(child, 'close');
+  const diagnostics = text(child.stderr);
+  const stdout: string[] = [];
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
+  child.stdin.write(`${JSON.stringify(initializeRequest)}\n`);
+  await once(child.stdout, 'data');
+
+  const finish = async () => {
+    const [code, signal] = (await closed) as [number | null, NodeJS.Signals | null];
+    const events = (await diagnostics).trim().split('\n');
+    return {
+      exit: { code, signal },
+      events: events.map((line) => (JSON.parse(line) as { event: string }).event),
+      messages: stdout
+        .join('')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as unknown),
+    };
+  };
+  return { child, finish };
 }
 
-function runNpm(args: readonly string[], cwd: string, cache: string): string {
-  const cli = process.env.npm_execpath;
-  if (!cli) throw new Error('Run distribution tests through npm to provide npm_execpath');
-  const options = ['--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache];
-  const result = runNode([cli, ...args, ...options], cwd, process.env);
-  if (result.status !== 0) throw new Error(`npm ${args.join(' ')} failed:\n${result.stderr}`);
-  return result.stdout;
-}
+const cleanStop = {
+  exit: { code: 0, signal: null },
+  events: ['server.started', 'server.stopping', 'server.stopped'],
+  messages: [{ jsonrpc: '2.0', id: initializeRequest.id }],
+};
 
-test('the packed module installs offline and loads without protocol noise', () => {
-  const workspace = temporaryWorkspace();
-  const cache = join(workspace, 'cache');
-  const consumer = join(workspace, 'consumer');
-  mkdirSync(consumer);
-  writeFileSync(join(consumer, 'package.json'), '{"private":true,"type":"module"}\n');
+test('packs only compiled output and metadata', () => {
+  expect(installed.files).toEqual(expect.arrayContaining(['dist/cli.js', 'dist/cli.d.ts', 'package.json']));
+  expect(installed.files.filter((file) => !packagedFile.test(file))).toEqual([]);
+});
 
-  const packOutput = runNpm(['pack', '--json', '--pack-destination', workspace], '.', cache);
-  const [packed] = JSON.parse(packOutput) as PackedPackage[];
-  const files = packed?.files.map(({ path }) => path) ?? [];
-  expect(files).toEqual(expect.arrayContaining(['dist/index.js', 'dist/index.d.ts', 'package.json']));
-  expect(files.filter((file) => !packagedFile.test(file))).toEqual([]);
+test.each([
+  { args: ['--version'], status: 0, stdout: `${manifest.version}\n` },
+  { args: ['--unknown'], status: 2, stdout: '' },
+])('the installed command maps $args to exit code $status', ({ args, status, stdout }) => {
+  const options = { cwd: installed.consumer, env: {}, encoding: 'utf8', timeout: processTimeoutMs } as const;
+  const result = spawnSync(process.execPath, [installed.entry, ...args], options);
+  expect(result).toMatchObject({ status, stdout });
+});
 
-  runNpm(['install', join(workspace, packed?.filename ?? '')], consumer, cache);
-  const entry = "import 'sentinel-mcp/dist/index.js'";
-  const result = runNode(['--input-type=module', '--eval', entry], consumer, {});
-  expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+test('an MCP client connects, reads the identity and disconnects', async () => {
+  const client = new Client({ name: 'sentinel-test', version: '1.0.0' });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [installed.entry],
+    cwd: installed.consumer,
+    env: {},
+    stderr: 'ignore',
+  });
+  await client.connect(transport);
+  onTestFinished(() => client.close());
+
+  expect(client.getServerVersion()).toMatchObject({ name: manifest.name, version: manifest.version });
+  await client.ping();
+});
+
+test('the end of input alone stops the process and leaves only protocol messages on stdout', async () => {
+  const { child, finish } = await startServer();
+  child.stdin.end();
+  expect(await finish()).toMatchObject(cleanStop);
+});
+
+// Windows terminates the process instead of delivering the signal.
+test.skipIf(process.platform === 'win32').each(['SIGINT', 'SIGTERM'] as const)(
+  '%s stops the process while the client keeps the input open',
+  async (signal) => {
+    const { child, finish } = await startServer();
+    child.kill(signal);
+    expect(await finish()).toMatchObject(cleanStop);
+  },
+);
+
+test('a leaked resource cannot keep the process alive and is reported by the exit code', () => {
+  const leak = 'data:text/javascript,setInterval(() => undefined, 1000000)';
+  const options = {
+    cwd: installed.consumer,
+    env: {},
+    input: '',
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  } as const;
+  const result = spawnSync(process.execPath, ['--import', leak, installed.entry], options);
+  expect(result).toMatchObject({ status: 1, signal: null, stdout: '' });
 });

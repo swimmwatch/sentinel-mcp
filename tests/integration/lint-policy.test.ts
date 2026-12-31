@@ -12,7 +12,8 @@ async function violatedRules(filePath: string, code: string): Promise<(string | 
 
 test.each([
   ['src/probe.ts', "import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n"],
-  ['src/nested/probe.ts', "import { value } from '#src/index';\nexport const copy = value;\n"],
+  ['src/nested/probe.ts', "import { value } from '#src/logger';\nexport const copy = value;\n"],
+  ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
     'tests/unit/probe.ts',
@@ -39,6 +40,11 @@ test.each([
 ])('rejects importing %s from runtime code', async (specifier, rule) => {
   const code = `import { value } from '${specifier}';\nexport const copy = value;\n`;
   expect(await violatedRules('src/nested/probe.ts', code)).toContain(rule);
+});
+
+test('keeps the execution ban in the entry point', async () => {
+  const code = "import { value } from 'node:child_process';\nexport const copy = value;\n";
+  expect(await violatedRules('src/cli.ts', code)).toContain('no-restricted-imports');
 });
 
 test.each([

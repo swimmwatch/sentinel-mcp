@@ -13,6 +13,7 @@ Run commands from the repository root with Node.js 24 and npm 11. Use a focused 
 | `npm run lint:workflows`     | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.     |
 | `npm run security`           | Check the lockfile for high-severity advisories and verify package signatures. Online. |
 | `npm run build`              | Remove `dist/` and compile `src/`.                                                     |
+| `npm run dev`                | Run the server from source. `npm start` runs the build.                                |
 | `npm run format`, `lint:fix` | Change files. Review the result.                                                       |
 
 Focused test commands are in the [test guide](../../tests/README.md).
@@ -21,7 +22,7 @@ Focused test commands are in the [test guide](../../tests/README.md).
 
 ## Continuous integration
 
-The [workflow](../../.github/workflows/ci.yml) runs for pull requests, pushes to `main` and manual starts.
+The [workflow](../../.github/workflows/ci.yml) runs for pull requests only. A commit or a push to `main` starts nothing, so run the local commands before pushing directly.
 
 | Job          | Local equivalent                                                  |
 | ------------ | ----------------------------------------------------------------- |
@@ -35,7 +36,7 @@ The [workflow](../../.github/workflows/ci.yml) runs for pull requests, pushes to
 - CI reads the Node version from `engines.node` in [package.json](../../package.json). Do not repeat it in the workflow.
 - The Linux job keeps `junit.xml` and `lcov.info` for seven days. Tests therefore use synthetic data only.
 
-On 2026-12-31 GitHub reported `main` as unprotected, and the ruleset API returned HTTP 403 because the plan does not include it for private repositories. GitHub does not block a merge when checks fail. Look at the `required` result before merging.
+On 2026-12-31 `main` had no branch protection or ruleset, so GitHub does not block a merge when checks fail. Look at the `required` result before merging.
 
 ## Dependencies
 
@@ -44,11 +45,13 @@ On 2026-12-31 GitHub reported `main` as unprotected, and the ruleset API returne
 - Dependabot proposes grouped weekly updates and waits seven days after a release. A green check is not a review.
 - After an update, run `npm run check` and `npm run security`.
 
-## Before sharing the repository or an artifact
+## Before pushing or sharing an artifact
+
+The repository is public. Commits, pull requests, workflow logs and uploaded reports are visible to everyone, and a later deletion does not recall copies.
 
 1. Review the exact tracked diff. Ignore rules do not protect files that are already tracked.
 2. Remove credentials, private endpoints, personal data, raw event payloads and local research. Synthetic examples are enough.
 3. Confirm that the guides make sense in a clean checkout.
 4. Record failed, skipped and unverified checks. Do not describe them as passed.
 
-A public release also needs an owner decision on the license, package name, distribution channel and security contact. None of these has been made.
+A package release also needs an owner decision on the license, package name, distribution channel and security contact. None of these has been made.

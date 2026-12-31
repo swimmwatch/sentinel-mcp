@@ -1,6 +1,6 @@
 # Diagnostic logging
 
-This is the contract for the first runtime component. No logger exists yet.
+[logger.ts](../../src/logger.ts) implements this contract. It accepts only scalar fields, so an error or object cannot be logged by accident. `SENTINEL_MCP_LOG_LEVEL` sets the threshold.
 
 ## Streams
 
@@ -21,6 +21,19 @@ Give each event a stable English name and the component that produced it. Add on
 - Log what happened. A requested stop is not a confirmed stop.
 - Report each failure once, at the level that handles it.
 - Treat normal cancellation as an outcome, not an error.
+
+### Current events
+
+| Event                        | Level   | Fields                                              |
+| ---------------------------- | ------- | --------------------------------------------------- |
+| `server.started`             | `info`  | None                                                |
+| `server.stopping`            | `info`  | `reason`: `client_disconnected` or `stop_requested` |
+| `server.stopped`             | `info`  | `duration_ms`. Written only after cleanup succeeded |
+| `server.connection.error`    | `warn`  | `type`: the error class, never its message          |
+| `events.error`               | `warn`  | `type`: the error class, never its message          |
+| `cli.arguments.rejected`     | `error` | `hint`                                              |
+| `cli.configuration.rejected` | `error` | `field` and `code`, never the value                 |
+| `cli.failed`                 | `error` | `reason`: `cleanup_failed` or `internal_error`      |
 
 ## Privacy
 

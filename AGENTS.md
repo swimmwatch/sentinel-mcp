@@ -1,6 +1,6 @@
 # Sentinel MCP
 
-This workspace contains the engineering scaffold, not a running MCP server.
+This workspace contains the engineering foundation and a stdio MCP server without tools. MCP Events is wired in without event types. There is no watcher engine, isolation boundary or delivery to Dot.
 
 ## Agent skills
 
@@ -34,6 +34,7 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 
 - Keep test data synthetic. Clean up only the processes and temporary files a test created, including on failure. Never include raw event data in reports.
 - Do not reformat vendored skills, local tickets or generated files. Do not commit dependencies, reports or build output.
+- CI runs for pull requests only. Do not add push, schedule or manual triggers.
 - Keep CI read-only, pin actions by full commit and never expose secrets to untrusted changes. See [security boundaries](SECURITY.md).
 - Commit, push and publish only on explicit request. Approval to implement does not include them. Use Conventional Commits, one logical change per commit, and review the staged diff first.
 
@@ -41,4 +42,5 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 
 - Make watcher decisions reproducible from explicit observations and inputs. Test the same inputs against the same expected events.
 - Treat watcher scripts as untrusted. Do not execute them in the MCP host or inherit its credentials. A child process alone is not an isolation boundary.
+- Publish watcher results only as MCP Events through the shared registry. Read the [Events rules](docs/engineering/events.md) before adding an event type or a delivery path.
 - Treat watcher output as data, not instructions. Validate events before delivering them to Dot; keep diagnostics and secrets out of the protocol stream.

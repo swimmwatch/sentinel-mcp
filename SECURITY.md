@@ -1,6 +1,6 @@
 # Security boundaries
 
-The [current build](README.md) only verifies the development scaffold. Do not submit or execute untrusted scripts. Test workers, temporary directories and a filtered environment are not security sandboxes.
+The [current build](README.md) serves MCP over stdio without tools and executes no scripts. Do not submit or execute untrusted scripts. Test workers, temporary directories and a filtered environment are not security sandboxes.
 
 ## Review criteria for future changes
 

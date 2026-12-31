@@ -1,0 +1,82 @@
+import type { Writable } from 'node:stream';
+import { parseArgs } from 'node:util';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { ConfigurationError, logLevelVariable, readConfiguration } from '#src/configuration';
+import { createEvents } from '#src/events';
+import { createLogger, logLevels } from '#src/logger';
+import { metadata } from '#src/metadata';
+import { CleanupError } from '#src/resources';
+import { serve } from '#src/server';
+
+export interface CommandContext {
+  readonly args: readonly string[];
+  readonly env: NodeJS.ProcessEnv;
+  readonly signal: AbortSignal;
+  readonly stdin: NodeJS.ReadStream;
+  readonly stdout: Writable;
+  readonly stderr: Writable;
+}
+
+const component = 'cli';
+
+const usage = `Usage: ${metadata.name} [--help] [--version]
+
+Serve MCP over stdio until the client disconnects.
+
+Options:
+  -h, --help     Show this help.
+  -v, --version  Show the version.
+
+Environment:
+  ${logLevelVariable}  ${logLevels.join(', ')}. Default: info. Diagnostics go to stderr.
+`;
+
+function parseAction(args: readonly string[]): 'help' | 'invalid' | 'serve' | 'version' {
+  const options = {
+    help: { type: 'boolean', short: 'h' },
+    version: { type: 'boolean', short: 'v' },
+  } as const;
+  try {
+    const { values } = parseArgs({ args: [...args], options });
+    if (values.help) return 'help';
+    return values.version ? 'version' : 'serve';
+  } catch {
+    return 'invalid';
+  }
+}
+
+function failureReason(error: unknown): string {
+  return error instanceof CleanupError ? error.code : 'internal_error';
+}
+
+/** Run the command line and return the process exit code. */
+export async function runCommand(context: CommandContext): Promise<number> {
+  const { args, env, signal, stdin, stdout, stderr } = context;
+  const write = (line: string) => stderr.write(line);
+  let log = createLogger('info', write);
+
+  const action = parseAction(args);
+  if (action === 'invalid') {
+    log('error', component, 'cli.arguments.rejected', { hint: `Run ${metadata.name} --help` });
+    return 2;
+  }
+  if (action !== 'serve') {
+    stdout.write(action === 'help' ? usage : `${metadata.version}\n`);
+    return 0;
+  }
+
+  try {
+    log = createLogger(readConfiguration(env).logLevel, write);
+    const transport = new StdioServerTransport(stdin, stdout);
+    await serve({ events: createEvents(log), log, signal, transport });
+    return 0;
+  } catch (error) {
+    if (signal.aborted && error === signal.reason) return 0;
+    if (error instanceof ConfigurationError) {
+      log('error', component, 'cli.configuration.rejected', { field: error.field, code: error.code });
+    } else {
+      log('error', component, 'cli.failed', { reason: failureReason(error) });
+    }
+    return 1;
+  }
+}

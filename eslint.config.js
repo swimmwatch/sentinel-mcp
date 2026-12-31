@@ -122,6 +122,15 @@ export default defineConfig([
       'import-x/no-extraneous-dependencies': ['error', { devDependencies: false }],
     },
   },
+  {
+    // The entry point owns the process: it hands the streams over and enforces the exit.
+    files: ['src/cli.ts'],
+    rules: {
+      'n/hashbang': ['error', { convertPath: { 'src/**/*.ts': [String.raw`^src/(.+)\.ts$`, 'dist/$1.js'] } }],
+      'n/no-process-exit': 'off',
+      'no-restricted-properties': 'off',
+    },
+  },
   { files: ['tests/**/*.test.ts'], plugins: { vitest }, rules: vitest.configs.recommended.rules },
   prettier,
 ]);
