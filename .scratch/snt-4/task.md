@@ -105,9 +105,17 @@ The trial exposed two evidence gaps: a green Dependabot PR did not prove API com
 - All four launched product processes finished and were reaped. Removed only the created `stand`. Retained `sentinel-mcp-0.0.0.tgz` and `product/` under `.local/qa/snt-4/` (synthetic transcripts, first-validator note, summaries and cleanup evidence). Live Dot and callback delivery, other operating systems and watcher isolation were not tested. No previous gates were rerun, and no new repository tests were added.
 - Native ordinary `openai-codex/gpt-6.2-sol` at `high` was confirmed for this step. Requested subagents: simple 0, researcher 0, implementer 0, reviewer 0; no child effort was requested. No pull request was opened and no merge was performed.
 
+## Main integration check
+
+- Fetched current `origin/main`: `2c8af39a821bf65d6c4d33a26bcc65075f850d95`. From Task head `7f053dbe97d9db2a805937ead31afd6a1c24f2f3`, `git merge --no-edit origin/main` reported `Already up to date.` The base was already an ancestor; there was no merge commit, conflict, or behavior change.
+- The exact diff against `origin/main` contains the four agreed implementation files and this record. Every commit after implementation `bfc6a6deea4bcc85fdbf24d7b3cf9f4449c1e583` touched only the record. All other tracked files match both that implementation and the installed-product source `c86e80a44e2ad422261b7ae0db60634258d2b260` exactly. Verified the retained local gate outputs, archive checksum, product evidence and cleanup. No review finding remains open.
+- `git diff --check` and the Conventional Commit checks passed. The [record-only rule](../../WORKFLOW.md#required-checks) applies on the unchanged base, so the build, local gates and installed-product check were not repeated. The evidence comparison is retained under `.local/qa/snt-4/integration/`. Native ordinary `openai-codex/gpt-6.2-sol` at `high` was confirmed; no subagents were requested.
+- Read-only board count: two open issue cards, including one other Task. No card was changed or reconciled. The separate reconciliation read, pull request and merge into `main` have not started.
+
 ## Comments
 
 - 2026-12-31T12:13:16Z: Before the first push, issue #4 was open and in Queue on the owner’s board, with no GitHub blockers. The workflow matched `origin/main`, `task-snt-4` was free, and zero of one active runs were in use. The locked install with `npm ci --ignore-scripts --no-audit --no-fund` succeeded (213 packages). The GitHub CLI was not on the default search path; the documented search path was used for the commands without changing any settings.
 - 2026-12-31T12:20:06Z: Recorded the facts, reproduction and acceptance criteria for the short route. The version and runtime probes ran; combined-change checks were not run because implementation has not started. No change was made to the card or the proposal PRs.
 - 2026-12-31T12:31:11Z: Implemented the agreed development-tool update, reviewed the staged change and runtime graph, and passed all required local gates on the combined change. Added the implementation self-check without widening the implementation diff.
 - 2026-12-31T12:38:20Z: Passed the separate installed-product check and removed its stand. Kept the archive and local evidence; no code or configuration changes.
+- 2026-12-31T12:42:50Z: Confirmed that the current main base is already integrated and that the checked implementation and product evidence still apply. Counted the open cards without changing them.
