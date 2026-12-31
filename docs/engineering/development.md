@@ -22,7 +22,7 @@ Focused test commands are in the [test guide](../../tests/README.md).
 
 ## Continuous integration
 
-The [workflow](../../.github/workflows/ci.yml) runs for pull requests only. A commit or a push to `main` starts nothing, so run the local commands before pushing directly.
+The [workflow](../../.github/workflows/ci.yml) runs for pull requests only. A commit or a push to another branch starts nothing.
 
 | Job          | Local equivalent                                                  |
 | ------------ | ----------------------------------------------------------------- |
@@ -36,7 +36,7 @@ The [workflow](../../.github/workflows/ci.yml) runs for pull requests only. A co
 - CI reads the Node version from `engines.node` in [package.json](../../package.json). Do not repeat it in the workflow.
 - The Linux job keeps `junit.xml` and `lcov.info` for seven days. Tests therefore use synthetic data only.
 
-On 2026-12-31 `main` had no branch protection or ruleset, so GitHub does not block a merge when checks fail. Look at the `required` result before merging.
+A ruleset protects `main`: changes arrive only through a pull request whose branch is up to date and whose `required` job passed. Force pushes and deletion are refused. GitHub also scans for secrets and refuses a push that contains a known key format.
 
 ## Dependencies
 

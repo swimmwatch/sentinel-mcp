@@ -18,4 +18,4 @@ These are review criteria, not claims about implemented protections or a choice 
 
 ## Reporting
 
-Contact the maintainer privately with the affected revision, platform, impact and a minimal sanitized reproduction. There is no public reporting endpoint configured here. Keep credentials, raw event payloads and private logs out of tickets and public discussions.
+Report a vulnerability privately through [GitHub](https://github.com/swimmwatch/sentinel-mcp/security/advisories/new). Name the affected revision, platform and impact, and add a minimal sanitized reproduction. Do not open a public issue for it. Keep credentials, raw event payloads and private logs out of issues and public discussions.
