@@ -4,21 +4,71 @@
 **Status:** claimed
 **Mode:** automatic
 
-The owner ordered the trial and confirmed automatic mode on 2026-12-31 at 15:09:45 MSK. This is a small Task on the short route. This turn is limited to claiming it.
+The owner ordered the trial and confirmed automatic mode on 2026-12-31 at 15:09:45 MSK. This is a small Task on the short route.
 
 ## Approved models and reasoning
 
 | Role | Model | Effort | Verification |
 | --- | --- | --- | --- |
-| Ordinary | `openai-codex/gpt-6.2-sol` | `high` | Confirmed for the native claim step |
+| Ordinary | `openai-codex/gpt-6.2-sol` | `high` | Confirmed for the native claim; `lastUsed` and `next` confirmed for the facts step |
 | Complex | `openai-codex/gpt-6.2-sol` | `xhigh` | Approved, not applied in this step |
 | Implementer | `openai-codex/gpt-6.2-sol` | `high` | Catalog verified; effort requested only |
 | Reviewer | `openai-codex/gpt-6.2-sol` | `xhigh` | Catalog verified; effort requested only |
 | Researcher | `openai-codex/gpt-6.1-terra` | `medium` | Catalog verified; effort requested only |
 | Simple | `openai-codex/gpt-6-luna` | `low` | Catalog verified; effort requested only |
 
-No subagents were started for the claim.
+No subagents were requested for claim or research. Requested counts: implementer 0, researcher 0, reviewer 0, simple 0.
+
+## Facts and intended change
+
+- [Issue #4](https://github.com/swimmwatch/sentinel-mcp/issues/4) asks for one verified change; the only owner-authored issue comment at the time was the claim notice. [PR #1](https://github.com/swimmwatch/sentinel-mcp/pull/1) and [PR #2](https://github.com/swimmwatch/sentinel-mcp/pull/2) are the only open proposals. Their heads are `45c9a9ec5e59154d2152155d70e45f9510949778` and `654362ae501f614549ba5cfd23a9e269005078ce`; both are behind `main` and their recorded `required` checks passed. Do not edit or close them. At finish, report if PR #2 stays open because of the rejected `@types/node` update.
+- [CI](../../.github/workflows/ci.yml#L22-L33) takes Node `24.x` from [`package.json`](../../package.json#L7-L10), not from the action's own runtime. Update both `actions/setup-node` pins (lines 25 and 53) from `v7.1.0` (`949feb2413d6458794dcd2491c4babbbce0c15c1`) to [`v7.2.0`](https://github.com/actions/setup-node/releases/tag/v7.2.0) (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`). The release was the upstream latest, both tag commits matched, and the [new action manifest](https://github.com/actions/setup-node/blob/v7.2.0/action.yml) still uses `node24`. Keep the runner matrix, read-only permissions, install command, caching, other pins and `required` gate unchanged.
+- [Manifest](../../package.json#L51-L75), [lockfile root](../../package-lock.json#L6-L41), installed `npm ls --depth=0`, PR #2 manifest and lock, and npm registry metadata agree on these current versions and targets:
+
+| Dependency | Current lock | PR #2 lock | Target |
+| --- | --- | --- | --- |
+| `@types/node` | `24.19.5` | `26.6.12` | Keep `^24.0.0` and `24.19.5` |
+| `@vitest/coverage-v8` | `5.0.5` | `5.1.2` | `5.1.2` |
+| `@vitest/eslint-plugin` | `1.6.27` | `1.6.28` | `1.6.28` |
+| `eslint-config-prettier` | `10.1.8` | `10.2.0` | `10.2.0` |
+| `eslint-plugin-regexp` | `3.2.0` | `3.3.3` | `3.3.3` |
+| `prettier` | `3.9.10` | `3.10.3` | `3.10.3` |
+| `vitest` | `5.0.5` | `5.1.2` | `5.1.2` |
+
+- Use the current compatible Dependabot proposals, not the registry's `latest` tag. The official npm registry listed `24.19.5` as the newest `@types/node` satisfying `^24.0.0`. Newer `@vitest/eslint-plugin` (`1.6.29`, `1.6.30`) and `eslint-config-prettier` (`10.3.0`) were not in any proposal and were inside the [configured seven-day cooldown](../../.github/dependabot.yml#L3-L11) at this check. Refresh the actual proposals before editing if they change; do not jump ahead of them.
+- npm metadata for `vitest@5.1.2` allows Node 24 and requires its `@vitest/coverage-v8` peer at `5.1.2`; the coverage package also peers on `vitest@5.1.2`. The proposed `@vitest/eslint-plugin` accepts ESLint `>=8.57.0` and TypeScript `>=6.0.0`; `eslint-config-prettier` and `eslint-plugin-regexp` accept the locked ESLint `10.17.0`. The proposed tools' declared Node engines are compatible with 24 where specified. `typescript-eslint` and its parser `8.79.0` require TypeScript `>=4.8.4 <6.1.0` ([lockfile](../../package-lock.json#L3732-L3754), confirmed by `npm view`); keep the manifest alias `npm:@typescript/typescript6@6.0.2` and locked compiler `6.0.3` ([lockfile](../../package-lock.json#L1149-L1159)) unchanged. Keep both MCP SDK packages at `2.6.0` and leave the runtime dependency graph and server source untouched.
+
+## Reproduction and Dependabot rule
+
+[`tsconfig.json`](../../tsconfig.json#L20-L24) selects the Node declarations. With the locked compiler, check this synthetic snippet of TypeScript with strict NodeNext, ES2024, `skipLibCheck` and `noEmit`, changing only the Node declaration root between the installed `24.19.5` and the official npm tarball for `26.6.12` from PR #2:
+
+```ts
+import process from 'node:process';
+process.addUncaughtExceptionCaptureCallback(() => true);
+```
+
+`24.19.5` rejected the call with `TS2551`; `26.6.12` accepted it without diagnostics. Executing the same snippet as JavaScript with `node --input-type=module -e` on Node `v24.22.3` (npm `11.19.1`) exited `1`: `TypeError: process.addUncaughtExceptionCaptureCallback is not a function`. The [Node API history](https://github.com/nodejs/node/blob/v26.6.0/doc/api/process.md#processadduncaughtexceptioncapturecallbackfn) lists it as added in `v25.9.0`, and the [v24.24.0 reference](https://github.com/nodejs/node/blob/v24.24.0/doc/api/process.md) does not list it. This is a type/runtime mismatch, not a bug in the server. No test or fixture for this external API belongs in the repository.
+
+The caret range already excludes higher majors from npm resolution, but PR #2 shows that Dependabot can propose changing the range itself. Add only this rule under the root `npm` entry in [`.github/dependabot.yml`](../../.github/dependabot.yml#L1-L13), preserving the schedules, groups, and cooldown:
+
+```yaml
+ignore:
+  - dependency-name: '@types/node'
+    versions: ['>=25.0.0']
+```
+
+Use the [documented version range filter](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#versions-ignore) rather than ignoring all updates to the package or changing the update strategy for other dependencies. The range leaves future 24.x fixes eligible and excludes all newer stable majors. Existing `semver` matched `25.0.0`, `26.6.12` and `27.0.0` but not `24.19.5` or `24.20.0` (sample). This verifies the range, not a hosted Dependabot run; do not trigger one or change repository settings. Revisit the boundary when the supported Node major changes.
+
+## Acceptance and existing test seams
+
+1. The implementation diff apart from this record is limited to `package.json`, `package-lock.json`, `.github/workflows/ci.yml` and `.github/dependabot.yml`. The six exact development package versions and both action pins match the table; a locked `npm ci --ignore-scripts --no-audit --no-fund` and `npm ls --depth=0` succeed on Node 24. Verify `@types/node` stays 24, the Vitest pair matches, and the TypeScript and MCP SDK pins and resolved entries remain unchanged. Review the lock diff for unrelated runtime changes.
+2. The root npm entry has the targeted ignore range; verify 24.x remains eligible and 25+ stable releases are filtered. Keep the GitHub Actions entry and grouping untouched. Validate the rule against the documented schema, not by opening or closing bot PRs.
+3. `npm run check`, `npm run security` and `npm run lint:workflows` pass on the combined change. Use `npm run test:coverage` locally or the existing Linux `check:ci` job to exercise the exact Vitest/V8 pairing. Leave the 85% lines/statements/functions and 75% branches thresholds ([Vitest config](../../vitest.config.ts#L21-L27)) and [ESLint policy](../../eslint.config.js) untouched. The combined PR must pass the existing `required` job; the two older green runs are not evidence for the combined change.
+4. Use the existing [packed-module suite](../../tests/e2e/package.test.ts) and the [installed-product check](../../docs/agents/workflow/commands.md#product-check) on Node 24, with synthetic input: MCP client connects and reads name/version and existing capabilities; EOF and SIGTERM stop cleanly; stdout stays protocol-only; invalid argument and invalid setting are rejected without echoing the supplied value. Reuse the [command integration tests](../../tests/integration/command.test.ts#L48-L64) as the seam for redaction. No new tests, runtime dependencies, lint rules, or server changes are needed.
+
+The trial exposed two evidence gaps: a green Dependabot PR did not prove API compatibility, and the local workflow lint is not a hosted Dependabot run. Use the direct compiler/runtime probe and the documented range check respectively. An initial API candidate was already backported to Node 24, so the recorded reproduction uses the verified missing API instead. These are check choices for this Task, not changes to project rules.
 
 ## Comments
 
 - 2026-12-31T12:13:16Z: Before the first push, issue #4 was open and in Queue on the owner’s board, with no GitHub blockers. The workflow matched `origin/main`, `task-snt-4` was free, and zero of one active runs were in use. The locked install with `npm ci --ignore-scripts --no-audit --no-fund` succeeded (213 packages). The GitHub CLI was not on the default search path; the documented search path was used for the commands without changing any settings.
+- 2026-12-31T12:20:06Z: Recorded the facts, reproduction and acceptance criteria for the short route. The version and runtime probes ran; combined-change checks were not run because implementation has not started. No change was made to the card or the proposal PRs.
