@@ -59,7 +59,9 @@ const cleanStop = {
 };
 
 test('packs only compiled output and metadata', () => {
-  expect(installed.files).toEqual(expect.arrayContaining(['dist/cli.js', 'dist/cli.d.ts', 'package.json']));
+  expect(installed.files).toEqual(
+    expect.arrayContaining(['LICENSE', 'dist/cli.js', 'dist/cli.d.ts', 'package.json']),
+  );
   expect(installed.files.filter((file) => !packagedFile.test(file))).toEqual([]);
 });
 

@@ -54,4 +54,4 @@ The repository is public. Commits, pull requests, workflow logs and uploaded rep
 3. Confirm that the guides make sense in a clean checkout.
 4. Record failed, skipped and unverified checks. Do not describe them as passed.
 
-A package release also needs an owner decision on the license, package name, distribution channel and security contact. None of these has been made.
+The project uses the [Apache License 2.0](../../LICENSE). A package release also needs an owner decision on the package name, distribution channel and security contact. None of these has been made.
