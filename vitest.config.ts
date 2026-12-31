@@ -21,8 +21,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts', 'scripts/**/*.ts'],
-      // Downloads and runs external linters; `npm run lint:workflows` exercises it.
-      exclude: ['scripts/ci/check-workflows.ts'],
+      // Process entry points: `npm run lint:workflows` and the distribution tests exercise them.
+      exclude: ['scripts/ci/check-workflows.ts', 'src/cli.ts'],
       reporter: ['text', 'lcov'],
       thresholds: { lines: 85, statements: 85, functions: 85, branches: 75 },
     },

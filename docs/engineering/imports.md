@@ -16,10 +16,12 @@ Watcher scripts are untrusted, and the isolation boundary has not been chosen. U
 - `eval`, `new Function` and dynamic `import()`;
 - `process.stdout`, which belongs to the protocol transport.
 
+`src/cli.ts` is the only exception for stdout. It passes the process streams on, prints help and version, and ends the process if a leaked resource keeps it alive. The execution ban still applies to it.
+
 When an accepted decision defines the boundary, allow the required module only in the file that implements it. Add an allowed and a forbidden sample to the test. Do not disable the rule inline.
 
 ## Limits
 
 Lint reads direct imports and known syntax. It does not see modules reached through a dependency, `process.getBuiltinModule()` or a renamed `process` object. It prevents accidents and is not a security boundary.
 
-No layers exist inside `src/` yet. Add them to the policy together with the decision that introduces them.
+`src/` is a flat set of modules. The entry point calls the command, and the command calls the server. `logger.ts` and `resources.ts` import no other project module. Add layers to the policy together with the decision that introduces them.

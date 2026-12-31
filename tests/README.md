@@ -2,15 +2,15 @@
 
 Install the locked tools as described in the [contributor guide](../CONTRIBUTING.md). Run commands from the workspace root.
 
-| Command                    | Scope                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------- |
-| `npm run test:unit`        | Pure checks of the tooling: worker policy, lint rule, archive verification, Markdown links. |
-| `npm run test:integration` | The real lint policy, and the guides against repository files and npm scripts.              |
-| `npm test`                 | Unit and integration suites once. No build required.                                        |
-| `npm run test:watch`       | The same suites, interactively.                                                             |
-| `npm run test:e2e`         | Build, pack and install the module offline in a temporary project, then load it.            |
-| `npm run test:coverage`    | V8 text and LCOV reports for source and test tooling.                                       |
-| `npm run test:report`      | Coverage plus `artifacts/junit.xml`. CI uses this command.                                  |
+| Command                    | Scope                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run test:unit`        | Resources, logger, configuration, worker policy, lint rule, archive verification, Markdown links.                                    |
+| `npm run test:integration` | The command and MCP Events over in-memory transports, the real lint policy, and the guides against repository files and npm scripts. |
+| `npm test`                 | Unit and integration suites once. No build required.                                                                                 |
+| `npm run test:watch`       | The same suites, interactively.                                                                                                      |
+| `npm run test:e2e`         | Build, pack and install the module offline in a temporary project, then connect a client and stop the process.                       |
+| `npm run test:coverage`    | V8 text and LCOV reports for source and test tooling.                                                                                |
+| `npm run test:report`      | Coverage plus `artifacts/junit.xml`. CI uses this command.                                                                           |
 
 Run distribution tests through npm. They use the npm version that started them.
 
@@ -20,7 +20,7 @@ Vitest uses separate worker processes for test files. The local cap is four or t
 
 ## Coverage
 
-The thresholds are 85% for statements, lines and functions and 75% for branches. The entry is inert, so a high score measures the tooling, **not** watcher functionality. Distribution tests run outside the coverage pass.
+The thresholds are 85% for statements, lines and functions and 75% for branches. The server has no tools, so a high score says nothing about watcher functionality. Distribution tests run outside the coverage pass.
 
 ## Writing tests
 
