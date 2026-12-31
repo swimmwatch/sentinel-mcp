@@ -112,6 +112,12 @@ The trial exposed two evidence gaps: a green Dependabot PR did not prove API com
 - `git diff --check` and the Conventional Commit checks passed. The [record-only rule](../../WORKFLOW.md#required-checks) applies on the unchanged base, so the build, local gates and installed-product check were not repeated. The evidence comparison is retained under `.local/qa/snt-4/integration/`. Native ordinary `openai-codex/gpt-6.2-sol` at `high` was confirmed; no subagents were requested.
 - Read-only board count: two open issue cards, including one other Task. No card was changed or reconciled. The separate reconciliation read, pull request and merge into `main` have not started.
 
+## Open cards: reconciliation read
+
+- [SNT-5](https://github.com/swimmwatch/sentinel-mcp/issues/5): `ok`. The captured card (`.local/qa/snt-4/cards/5.md`, lines 11–33 and 36–42) asks for repository-wide Trivy checks, including CI enforcement through `required`; GitHub showed no blockers or owner comments. Compared with `origin/main...62d62840941f853240d47f4bf813d304d2253509` on base `2c8af39a821bf65d6c4d33a26bcc65075f850d95` and the decisions above: SNT-4 updates development tools, setup-node pins and the Node types filter; it leaves the [npm security command](../../package.json#L45-L49), the [CI security checks and `required` gate](../../.github/workflows/ci.yml#L57-L70), and the pinned-tool mechanism unchanged. No card edit is proposed, and the comparison found no error in SNT-4.
+
+Requested one researcher (`openai-codex/gpt-6.1-terra`, `medium`); the card and all scoped sources were read. Requested reviewers: 0, because there were no findings. Implementer and simple counts: 0. No card or pull request was changed.
+
 ## Comments
 
 - 2026-12-31T12:13:16Z: Before the first push, issue #4 was open and in Queue on the owner’s board, with no GitHub blockers. The workflow matched `origin/main`, `task-snt-4` was free, and zero of one active runs were in use. The locked install with `npm ci --ignore-scripts --no-audit --no-fund` succeeded (213 packages). The GitHub CLI was not on the default search path; the documented search path was used for the commands without changing any settings.
@@ -119,3 +125,4 @@ The trial exposed two evidence gaps: a green Dependabot PR did not prove API com
 - 2026-12-31T12:31:11Z: Implemented the agreed development-tool update, reviewed the staged change and runtime graph, and passed all required local gates on the combined change. Added the implementation self-check without widening the implementation diff.
 - 2026-12-31T12:38:20Z: Passed the separate installed-product check and removed its stand. Kept the archive and local evidence; no code or configuration changes.
 - 2026-12-31T12:42:50Z: Confirmed that the current main base is already integrated and that the checked implementation and product evidence still apply. Counted the open cards without changing them.
+- 2026-12-31T12:47:32Z: Completed the read-only reconciliation of the one other open card; no drift or correction was found.
