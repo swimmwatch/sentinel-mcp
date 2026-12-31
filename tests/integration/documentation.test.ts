@@ -1,20 +1,33 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { expect, test } from 'vitest';
+import { markdownLinks } from '@tests/helpers/markdown.js';
 import manifest from '../../package.json' with { type: 'json' };
 
-const guides = ['README.md', 'AGENTS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'tests/README.md'];
+const root = resolve('.');
+const guidePatterns = ['*.md', '.github/**/*.md', 'docs/**/*.md', 'tests/**/*.md'];
+const guides = globSync(guidePatterns).map((path) => path.replaceAll(sep, '/'));
+const externalLink = /^[a-z][a-z\d+.-]*:/iu;
 
-test.each(guides)('%s points to existing local files and npm scripts', (file) => {
-  const text = readFileSync(file, 'utf8');
-  const links = Array.from(
-    text.matchAll(/\]\([^)\s]+\)/gu),
-    ([link]) => link.slice(2, -1).split('#')[0] ?? '',
-  );
-  const localLinks = links.filter((link) => link.length > 0 && !link.includes('://'));
-  expect(localLinks.length).toBeGreaterThan(0);
-  expect(localLinks.filter((link) => !existsSync(resolve(dirname(file), link)))).toEqual([]);
-  for (const [, script] of text.matchAll(/\bnpm run ([\w:-]+)/gu)) {
-    expect(Object.keys(manifest.scripts)).toContain(script);
-  }
+function isBroken(guide: string, destination: string): boolean {
+  const [path = ''] = destination.split('#');
+  if (path === '' || externalLink.test(path)) return false;
+  const target = resolve(dirname(guide), decodeURIComponent(path));
+  const leavesRepository = relative(root, target).startsWith('..');
+  return leavesRepository || !existsSync(target);
+}
+
+test('discovers the project guides', () => {
+  expect(guides).toEqual(expect.arrayContaining(['AGENTS.md', 'README.md', 'tests/README.md']));
+});
+
+test.each(guides)('%s links to existing repository files', (guide) => {
+  const links = markdownLinks(readFileSync(guide, 'utf8'));
+  expect(links.filter(({ destination }) => isBroken(guide, destination))).toEqual([]);
+});
+
+test.each(guides)('%s names existing npm scripts', (guide) => {
+  const mentioned = readFileSync(guide, 'utf8').matchAll(/\bnpm run ([\w:-]+)/gu);
+  const scripts = Array.from(mentioned, ([, script]) => script);
+  expect(scripts.filter((script) => script && !(script in manifest.scripts))).toEqual([]);
 });

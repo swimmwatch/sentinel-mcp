@@ -1,14 +1,30 @@
+# Dependencies, build output and reports
 /node_modules/
 /dist/
+/.cache/
 /.vitest/
 /coverage/
 /artifacts/
 *.tsbuildinfo
 *.log
 *.tgz
-.DS_Store
-.idea/
+
+# Local planning, research and indexes
 /.scratch/
+/.local/
+/.codegraph/
+
+# Private configuration and keys
 .env
 .env.*
 !.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

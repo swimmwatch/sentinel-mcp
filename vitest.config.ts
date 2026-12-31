@@ -20,7 +20,9 @@ export default defineConfig({
     unstubEnvs: true,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts', 'scripts/testing/**/*.ts'],
+      include: ['src/**/*.ts', 'scripts/**/*.ts'],
+      // Downloads and runs external linters; `npm run lint:workflows` exercises it.
+      exclude: ['scripts/ci/check-workflows.ts'],
       reporter: ['text', 'lcov'],
       thresholds: { lines: 85, statements: 85, functions: 85, branches: 75 },
     },

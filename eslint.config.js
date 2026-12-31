@@ -3,26 +3,81 @@ import vitest from '@vitest/eslint-plugin';
 import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
 import { flatConfigs as imports } from 'eslint-plugin-import-x';
+import jsdoc from 'eslint-plugin-jsdoc';
+import node from 'eslint-plugin-n';
 import noSecrets from 'eslint-plugin-no-secrets';
+import perfectionist from 'eslint-plugin-perfectionist';
 import promise from 'eslint-plugin-promise';
 import regexp from 'eslint-plugin-regexp';
+import sonarjs from 'eslint-plugin-sonarjs';
 import tseslint from 'typescript-eslint';
+import { compoundConditions } from '#scripts/lint/compound-conditions';
+
+const hostExecution =
+  'The MCP host must not execute code. Specify the isolation boundary first; see docs/engineering/imports.md.';
 
 export default defineConfig([
-  { ignores: ['dist/**', 'coverage/**', 'artifacts/**', '.vitest/**', '.agents/**', '.scratch/**'] },
+  {
+    ignores: [
+      'dist/**',
+      'coverage/**',
+      'artifacts/**',
+      '.cache/**',
+      '.vitest/**',
+      '.agents/**',
+      '.scratch/**',
+    ],
+  },
   js.configs.recommended,
   regexp.configs['flat/recommended'],
+  promise.configs['flat/recommended'],
+  node.configs['flat/recommended-module'],
   {
-    plugins: { 'no-secrets': noSecrets, promise, 'import-x': imports.recommended.plugins['import-x'] },
+    plugins: {
+      'import-x': imports.recommended.plugins['import-x'],
+      jsdoc,
+      'no-secrets': noSecrets,
+      perfectionist,
+      sentinel: { rules: { 'compound-conditions': compoundConditions } },
+      sonarjs,
+    },
     rules: {
-      'no-secrets/no-secrets': ['error', { ignoreModules: true }],
-      'import-x/no-duplicates': 'error',
-      'import-x/no-self-import': 'error',
-      'promise/no-return-in-finally': 'error',
-      'promise/no-multiple-resolved': 'error',
-      eqeqeq: ['error', 'smart'],
+      'sentinel/compound-conditions': 'error',
+      'sonarjs/cognitive-complexity': ['error', 20],
       complexity: ['error', 15],
       'max-depth': ['error', 4],
+      'max-lines-per-function': ['error', { max: 120, skipBlankLines: true, skipComments: true }],
+      eqeqeq: ['error', 'smart'],
+      'import-x/no-duplicates': 'error',
+      'import-x/no-self-import': 'error',
+      'perfectionist/sort-named-exports': ['error', { type: 'natural' }],
+      'perfectionist/sort-named-imports': ['error', { type: 'natural' }],
+      'promise/no-multiple-resolved': 'error',
+      'promise/no-return-in-finally': 'error',
+      // TypeScript resolves modules and reports missing ones.
+      'n/no-missing-import': 'off',
+      'no-secrets/no-secrets': [
+        'error',
+        {
+          ignoreModules: true,
+          additionalRegexes: {
+            'GitHub token': 'gh[pousr]_[A-Za-z0-9_]{36,255}',
+            'Private key block': '-----BEGIN [A-Z ]*PRIVATE KEY-----',
+          },
+        },
+      ],
+      'jsdoc/check-param-names': 'error',
+      'jsdoc/check-tag-names': 'error',
+      'jsdoc/require-description': 'error',
+      'jsdoc/require-jsdoc': [
+        'error',
+        {
+          enableFixer: false,
+          minLineCount: 35,
+          publicOnly: { esm: true, cjs: false, window: false },
+          require: { ArrowFunctionExpression: true, ClassDeclaration: true, MethodDefinition: true },
+        },
+      ],
     },
   },
   {
@@ -38,7 +93,33 @@ export default defineConfig([
     files: ['src/**/*.ts'],
     rules: {
       'no-console': 'error',
-      'no-restricted-imports': ['error', { patterns: ['@tests/*', '#scripts/*', 'vitest', 'vitest/*'] }],
+      'no-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'process',
+          property: 'stdout',
+          message: 'Stdout belongs to the protocol transport. Write diagnostics to stderr.',
+        },
+      ],
+      'no-restricted-syntax': ['error', { selector: 'ImportExpression', message: hostExecution }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?:node:)?(?:child_process|cluster|module|vm|worker_threads)$',
+              message: hostExecution,
+            },
+            {
+              regex: '^(?:@tests|#scripts)/|/(?:tests|scripts)/',
+              message: 'Runtime code must not depend on tests or development scripts.',
+            },
+          ],
+        },
+      ],
+      'import-x/no-extraneous-dependencies': ['error', { devDependencies: false }],
     },
   },
   { files: ['tests/**/*.test.ts'], plugins: { vitest }, rules: vitest.configs.recommended.rules },
