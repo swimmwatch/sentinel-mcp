@@ -12,6 +12,8 @@ The [current build](README.md) only verifies the development scaffold. Do not su
 | Events to Dot   | Reject malformed or oversized output before delivery. Treat text as data, never agent instructions. Do not mix diagnostics with protocol output.                  |
 | Diagnostics     | Use synthetic inputs. Inspect both streams and test reports for accidental disclosure before sharing.                                                             |
 
+[MCP server rules](docs/engineering/mcp-server.md) turn the lifecycle and transport rows into test scenarios. Until an isolation decision exists, [lint rejects code execution in the host](docs/engineering/imports.md#no-code-execution-in-the-host).
+
 These are review criteria, not claims about implemented protections or a choice of isolation technology.
 
 ## Reporting

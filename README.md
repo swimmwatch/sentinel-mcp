@@ -11,11 +11,13 @@ npm ci --ignore-scripts
 npm run check
 ```
 
-The check compiles the project, tests the tooling and imports the compiled entry in a temporary directory. A successful import is expected to be silent. It does not start a service.
+The check covers types, lint, formatting and tests. It then packs the module, installs it offline in a temporary project and loads it. A silent load is the expected result. It does not start a service.
 
 ## Where to work
 
-- [Contributor guide](CONTRIBUTING.md): project layout, imports and quality checks.
-- [Testing guide](tests/README.md): focused suites, worker limits and local reports.
+- [Contributor guide](CONTRIBUTING.md): development loop and project layout.
+- [Development and CI](docs/engineering/development.md): commands, CI jobs, dependencies and publication checklist.
+- [Testing guide](tests/README.md): focused suites, worker limits and reports.
 - [Security boundaries](SECURITY.md): what a future implementation must demonstrate.
+- [MCP server rules](docs/engineering/mcp-server.md): acceptance scenarios for the future server.
 - [Local tracker](docs/agents/issue-tracker.md): specs and tickets stay under `.scratch/`. [Domain docs](docs/agents/domain.md) explains when to add terms and decisions.

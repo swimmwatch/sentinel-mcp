@@ -12,19 +12,30 @@ Keep specs and tickets in local Markdown. See [Issue tracker](docs/agents/issue-
 
 Use one project glossary and one directory for architecture decisions. See [Domain docs](docs/agents/domain.md).
 
+### Vendored skills
+
+`.agents/skills/` holds unmodified skills from `mattpocock/skills` 1.3.2, commit `26fa27ad68141638ee4bc87a99b37dbca79a13da`. Do not edit them during other work. Rules in this file take precedence over a skill.
+
+## User decisions
+
+Ask through the Harness `ask_user_question` tool, even when a skill describes its own question format. Put the recommended option first and explain its tradeoff briefly. A skipped answer is not consent. Subagents pass questions to their parent.
+
 ## Development
 
-- Use Node.js 24 LTS, npm and strict TypeScript (ES modules, `NodeNext`). Use `.js` extensions for relative runtime imports. Write project artifacts in English.
-- Install the locked tools with `npm ci --ignore-scripts`. Use `npm run check:static` for types, lint and formatting. Run `npm run check` before handoff. `npm test` covers unit and integration suites; `npm run test:e2e` builds and checks the compiled entry separately.
+- Use Node.js 24 LTS, npm and strict TypeScript (ES modules, `NodeNext`). Write project artifacts in English.
+- Install the locked tools with `npm ci --ignore-scripts`. Run `npm run check` before handoff. After dependency or workflow changes, also run `npm run security` and `npm run lint:workflows`. See [Development and CI](docs/engineering/development.md).
+- Follow the [TypeScript rules](docs/engineering/typescript.md). Do not weaken a type, lint, test or security check to make a change pass.
+- Keep `src/` independent of tests, scripts and development dependencies. Read [import contracts](docs/engineering/imports.md) before adding a module, a dependency or an exception.
 - Keep pure cases in `tests/unit/`, cross-component checks in `tests/integration/` and distribution checks in `tests/e2e/`. Tests must not depend on network services, real credentials or elapsed wall-clock time. See the [test guide](tests/README.md).
-- Keep `src/` independent of test tooling. Prefer small pure functions; narrow unknown inputs rather than suppressing type errors. Do not introduce `any`, non-null assertions or `@ts-ignore` to bypass checks.
-- Update the relevant [guides](CONTRIBUTING.md) and regression tests with behavior changes. Separate implementation approval from authorization to commit, push or publish.
+- Update the affected guides, regression tests and [test traceability](docs/engineering/test-traceability.md) with behavior changes.
+- Read [MCP server rules](docs/engineering/mcp-server.md) and [diagnostic logging](docs/engineering/logging.md) before specifying or changing a transport, a process or a diagnostic event.
 
 ## Maintenance
 
 - Keep test data synthetic. Clean up only the processes and temporary files a test created, including on failure. Never include raw event data in reports.
-- Do not edit vendored skills, local tickets or generated files as part of routine formatting. Do not commit dependencies, reports or build output.
-- Keep CI read-only, pin actions by full commit and containers by digest, and never expose secrets to untrusted changes. Verify workflow edits with actionlint. See [security boundaries](SECURITY.md).
+- Do not reformat vendored skills, local tickets or generated files. Do not commit dependencies, reports or build output.
+- Keep CI read-only, pin actions by full commit and never expose secrets to untrusted changes. See [security boundaries](SECURITY.md).
+- Commit, push and publish only on explicit request. Approval to implement does not include them. Use Conventional Commits, one logical change per commit, and review the staged diff first.
 
 ## Watcher boundaries for future work
 
