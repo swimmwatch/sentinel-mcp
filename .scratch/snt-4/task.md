@@ -1,7 +1,7 @@
 # Update development tools
 
 **Issue:** [SNT-4](https://github.com/swimmwatch/sentinel-mcp/issues/4)
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 
 The owner ordered the trial and confirmed automatic mode on 2026-12-31 at 15:09:45 MSK. This is a small Task on the short route.
@@ -118,6 +118,14 @@ The trial exposed two evidence gaps: a green Dependabot PR did not prove API com
 
 Requested one researcher (`openai-codex/gpt-6.1-terra`, `medium`); the card and all scoped sources were read. Requested reviewers: 0, because there were no findings. Implementer and simple counts: 0. No card or pull request was changed.
 
+## Final outcome for the pull request
+
+- The six approved development packages and both `setup-node` pins were updated together. Node 24, `@types/node` 24, TypeScript, the MCP SDKs, the production dependency graph, and the server were preserved. The npm Dependabot rule excludes `@types/node` stable majors 25 and higher without blocking stable 24.x updates. The two Dependabot pull requests were left untouched.
+- The pre-PR fetch confirmed `origin/main` at `2c8af39a821bf65d6c4d33a26bcc65075f850d95`. Outside this record the tree still matches implementation `bfc6a6deea4bcc85fdbf24d7b3cf9f4449c1e583` and the installed-product source `c86e80a44e2ad422261b7ae0db60634258d2b260` exactly. The record-only diff and commit checks apply; no duplicate local gates were needed. The required PR CI is separate and is not reported as passed here.
+- Local checks passed: locked install of 213 packages, `npm run check` (134 unit/integration and 8 distribution tests), `npm run test:coverage` (98.72% lines, 87.5% branches), `npm run security` (0 vulnerabilities and verified package signatures), and `npm run lint:workflows` (actionlint and zizmor). The separate installed-package check passed on Node 24: modern MCP discovery, empty event registry/no tools, EOF and SIGTERM exit 0, protocol-only stdout, and both refusals without echoing input. Both review axes are closed; SNT-5 needed no correction.
+- Trial decisions and gaps: kept compatible transitive versions instead of unrelated npm lock churn; documented the Node type boundary and its direct check because a green bot PR is not evidence that the APIs exist on Node 24; corrected the discovery transcript reader to use modern metadata and rechecked the same transcript without rerunning the package. Local syntax/range checks do not replace a hosted Dependabot run, and the product check did not exercise live callback delivery or watcher isolation. The retained evidence is described in the check sections above.
+- This outcome is written before PR CI. The Task is not closed, and its resolved record takes effect on `main` only after a successful merge. Nothing here authorizes a release, deployment or publication.
+
 ## Comments
 
 - 2026-12-31T12:13:16Z: Before the first push, issue #4 was open and in Queue on the owner’s board, with no GitHub blockers. The workflow matched `origin/main`, `task-snt-4` was free, and zero of one active runs were in use. The locked install with `npm ci --ignore-scripts --no-audit --no-fund` succeeded (213 packages). The GitHub CLI was not on the default search path; the documented search path was used for the commands without changing any settings.
@@ -126,3 +134,4 @@ Requested one researcher (`openai-codex/gpt-6.1-terra`, `medium`); the card and 
 - 2026-12-31T12:38:20Z: Passed the separate installed-product check and removed its stand. Kept the archive and local evidence; no code or configuration changes.
 - 2026-12-31T12:42:50Z: Confirmed that the current main base is already integrated and that the checked implementation and product evidence still apply. Counted the open cards without changing them.
 - 2026-12-31T12:47:32Z: Completed the read-only reconciliation of the one other open card; no drift or correction was found.
+- 2026-12-31T12:50:03Z: Recorded the final verified outcome for PR review. The base and implementation were unchanged; PR CI and merge are not part of this receipt.
