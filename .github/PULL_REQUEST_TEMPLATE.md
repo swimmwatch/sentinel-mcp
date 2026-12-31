@@ -1,19 +1,21 @@
-## Summary
+<!-- Удалите разделы и пункты, которые не относятся к изменению. Pull requests from other people may be in English. -->
 
-<!-- What changed, and why? Name the spec or ticket when there is one. -->
+## Что и зачем
 
-## Checks
+<!-- Что изменится для пользователя или разработчика и почему. Для Задачи добавьте `Closes #<номер>`. -->
 
-- [ ] `npm run check` passes.
-- [ ] For dependency or workflow changes, `npm run security` and `npm run lint:workflows` pass.
-- [ ] Tests cover the new behavior, or the reason for having none is given below.
-- [ ] Guides and test traceability match the change.
-- [ ] The diff contains no credentials, private data or raw event payloads.
+## Проверка
 
-## Security
+<!-- Фактические результаты: число тестов, упавшие и пропущенные проверки. Что проверить не удалось и почему. -->
 
-<!-- Effects on script execution, isolation, events, diagnostics or dependencies. Write "None" when there are none. -->
+## Безопасность, риск и откат
 
-## Evidence
+<!-- Влияние на запуск скриптов, изоляцию, события, диагностику и зависимости. Что может сломаться и как вернуть прежнее состояние. -->
 
-<!-- Commands and results, including failed or skipped checks. -->
+## Чек-лист
+
+- [ ] `npm run check` проходит после последнего изменения.
+- [ ] При изменении зависимостей или `.github/` проходят `npm run security` и `npm run lint:workflows`.
+- [ ] Новое поведение покрыто тестами, или выше указана причина.
+- [ ] Руководства и таблица прослеживаемости тестов соответствуют изменению.
+- [ ] В изменениях и описании нет секретов, личных данных, содержимого событий и названий закрытых проектов.

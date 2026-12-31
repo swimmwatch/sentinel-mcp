@@ -9,8 +9,10 @@
 *.log
 *.tgz
 
-# Local planning, research and indexes
-/.scratch/
+# Files of Tasks are tracked; other planning, research and indexes stay local
+/.scratch/*
+!/.scratch/snt-*/
+/.agents/worktrees/
 /.local/
 /.codegraph/
 

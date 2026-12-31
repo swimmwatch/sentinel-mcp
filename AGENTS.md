@@ -6,15 +6,19 @@ This workspace contains the engineering foundation and a stdio MCP server withou
 
 ### Issue tracker
 
-Keep specs and tickets in local Markdown. See [Issue tracker](docs/agents/issue-tracker.md).
+Tasks are issues of this GitHub repository. Their records, specs and tickets are Markdown files under `.scratch/snt-<N>/`. See [Issue tracker](docs/agents/issue-tracker.md).
+
+### Project workflow
+
+A Task that Dot or a Task Session carries follows [WORKFLOW.md](WORKFLOW.md) with its rule files in `docs/agents/workflow/`. Other work does not.
 
 ### Domain docs
 
 Use one project glossary and one directory for architecture decisions. See [Domain docs](docs/agents/domain.md).
 
-### Vendored skills
+### Skills
 
-`.agents/skills/` holds unmodified skills from `mattpocock/skills` 1.3.2, commit `26fa27ad68141638ee4bc87a99b37dbca79a13da`. Do not edit them during other work. Rules in this file take precedence over a skill.
+`.agents/skills/` holds unmodified skills from `mattpocock/skills` 1.3.2, commit `26fa27ad68141638ee4bc87a99b37dbca79a13da`. The exceptions are `ticket-self-check` and `reconcile-tasks`, which belong to the project workflow. Do not edit any of them during other work. Rules in this file take precedence over a skill.
 
 ## User decisions
 
@@ -22,7 +26,7 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 
 ## Development
 
-- Use Node.js 24 LTS, npm and strict TypeScript (ES modules, `NodeNext`). Write project artifacts in English.
+- Use Node.js 24 LTS, npm and strict TypeScript (ES modules, `NodeNext`). Write project artifacts in English. Cards and pull requests are in Russian.
 - Install the locked tools with `npm ci --ignore-scripts`. Run `npm run check` before handoff. After dependency or workflow changes, also run `npm run security` and `npm run lint:workflows`. See [Development and CI](docs/engineering/development.md).
 - Follow the [TypeScript rules](docs/engineering/typescript.md). Do not weaken a type, lint, test or security check to make a change pass.
 - Keep `src/` independent of tests, scripts and development dependencies. Read [import contracts](docs/engineering/imports.md) before adding a module, a dependency or an exception.
@@ -33,10 +37,10 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 ## Maintenance
 
 - Keep test data synthetic. Clean up only the processes and temporary files a test created, including on failure. Never include raw event data in reports.
-- Do not reformat vendored skills, local tickets or generated files. Do not commit dependencies, reports or build output.
+- Do not reformat skills, Task files or generated files. Do not commit dependencies, reports or build output.
 - CI runs for pull requests only. Do not add push, schedule or manual triggers.
 - Keep CI read-only, pin actions by full commit and never expose secrets to untrusted changes. See [security boundaries](SECURITY.md).
-- Commit, push and publish only on explicit request. Approval to implement does not include them. Use Conventional Commits, one logical change per commit, and review the staged diff first.
+- Commit, push and publish only on explicit request. Approval to implement does not include them. The owner's command to take a Task is that request for the branches, commits, pull request and merge of this Task, as [WORKFLOW.md](WORKFLOW.md) describes. Tags, releases and packages always need their own. Use Conventional Commits, one logical change per commit, and review the staged diff first.
 
 ## Watcher boundaries for future work
 

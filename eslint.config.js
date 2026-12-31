@@ -23,6 +23,7 @@ export default defineConfig([
       'coverage/**',
       'artifacts/**',
       '.cache/**',
+      '.local/**',
       '.vitest/**',
       '.agents/**',
       '.scratch/**',

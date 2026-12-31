@@ -32,10 +32,10 @@ To connect a client, use the command `node` with the absolute path to `dist/cli.
 - [Security boundaries](SECURITY.md): what a future implementation must demonstrate.
 - [MCP Events rules](docs/engineering/events.md): how watchers publish events and what delivery to Dot requires.
 - [MCP server rules](docs/engineering/mcp-server.md): acceptance scenarios for transports, processes and shutdown.
-- [Local tracker](docs/agents/issue-tracker.md): specs and tickets stay under `.scratch/`. [Domain docs](docs/agents/domain.md) explains when to add terms and decisions.
+- [Project workflow](WORKFLOW.md): how a Task goes from its card to the main branch. [Issue tracker](docs/agents/issue-tracker.md) says where its files lie. [Domain docs](docs/agents/domain.md) explains when to add terms and decisions.
 
 ## License
 
 Copyright 2026 Dmitry Vasiliev. Sentinel MCP is licensed under the [Apache License 2.0](LICENSE).
 
-The skills in `.agents/skills/` are the work of Matt Pocock and keep their [MIT License](.agents/skills/LICENSE-mattpocock).
+The skills in `.agents/skills/` are the work of Matt Pocock and keep their [MIT License](.agents/skills/LICENSE-mattpocock), except `ticket-self-check` and `reconcile-tasks`, which belong to this project.
