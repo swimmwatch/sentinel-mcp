@@ -4,31 +4,53 @@
 
 Run commands from the repository root with Node.js 24 and npm 11. Use a focused command while editing and the complete gate before handoff.
 
-| Command                      | Purpose                                                                                |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `npm ci --ignore-scripts`    | Install the locked tools without running package scripts.                              |
-| `npm run check`              | Types, lint, formatting, all tests and the packed module. Needs no network.            |
-| `npm run check:ci`           | The same gate with coverage thresholds and report files.                               |
-| `npm run check:static`       | Types, lint and formatting only.                                                       |
-| `npm run lint:workflows`     | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.     |
-| `npm run security`           | Check the lockfile for high-severity advisories and verify package signatures. Online. |
-| `npm run build`              | Remove `dist/` and compile `src/`.                                                     |
-| `npm run dev`                | Run the server from source. `npm start` runs the build.                                |
-| `npm run format`, `lint:fix` | Change files. Review the result.                                                       |
+| Command                      | Purpose                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm ci --ignore-scripts`    | Install the locked tools without running package scripts.                                          |
+| `npm run check`              | Types, lint, formatting, all tests and the packed module. Needs no network.                        |
+| `npm run check:ci`           | The same gate with coverage thresholds and report files.                                           |
+| `npm run check:static`       | Types, lint and formatting only.                                                                   |
+| `npm run lint:workflows`     | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.                 |
+| `npm run security`           | Check the lockfile for high-severity advisories and verify package signatures. Online.             |
+| `npm run scan:repository`    | Check tracked repository content for secrets, unsafe configuration and licenses with pinned Trivy. |
+| `npm run build`              | Remove `dist/` and compile `src/`.                                                                 |
+| `npm run dev`                | Run the server from source. `npm start` runs the build.                                            |
+| `npm run format`, `lint:fix` | Change files. Review the result.                                                                   |
 
 Focused test commands are in the [test guide](../../tests/README.md).
 
 `lint:workflows` supports Linux and macOS on x64 and ARM64. It verifies the SHA-256 of each release archive before every use and keeps the archives in `.cache/tools/`.
 
+## Repository security scan
+
+Use `npm run scan:repository` on Linux or macOS (x64 or ARM64) to reproduce the Trivy check from the `repository` job. The tool is downloaded from an official release and its archive is verified against the pinned SHA-256 before use.
+
+Stage the changes you want to scan. The input is the regular-file content in the Git index, not unstaged edits, untracked or ignored files, or Git history. Credential file paths, symlinks and submodules are refused rather than opened or followed. The scan reports categories and counts, not secret values or raw scanner output. Exit `0` means clean, `1` means findings, and `2` means the scan could not complete safely.
+
+Each run needs network access to load the upstream Trivy checks bundle. An unavailable bundle fails the gate rather than falling back to embedded checks. The command does not use a checkout's Trivy config, ignores or secret rules.
+
+Trivy fails on high and critical findings for secrets, Dockerfile and Kubernetes configuration, and licenses. Other configuration formats are outside this scan; some analyzers can resolve external inputs. GitHub Actions configuration is covered by `npm run lint:workflows`. The default license policy classifies restricted licenses as high and forbidden ones as critical. The scan uses available license metadata from the lockfile, including development dependencies. Missing metadata is not proof of compliance, and the scan is not a legal review.
+
+Trivy does not download the vulnerability databases for this command. `npm run security` remains the gate for npm advisories and package signatures. Trivy does not analyze TypeScript logic, scan container images or remediate findings.
+
+### License exceptions
+
+The following high-severity `LGPL-3.0-only` findings are excluded only for the exact versions below, on `package-lock.json`, when the staged lockfile identifies them unambiguously as development-only entries. They are lint tooling, not dependencies or files shipped with the runtime package. Review an entry again if its version, license or use changes. These exceptions are not a general approval of LGPL packages and do not suppress secret or configuration findings.
+
+| Package and version                                        | Development use                 |
+| ---------------------------------------------------------- | ------------------------------- |
+| `eslint-plugin-sonarjs@4.2.3`                              | ESLint rules                    |
+| `@sonarsource/analyzer-commons-configurations@2.31.0-5284` | Transitive ESLint configuration |
+
 ## Continuous integration
 
 The [workflow](../../.github/workflows/ci.yml) runs for pull requests only. A commit or a push to another branch starts nothing.
 
-| Job          | Local equivalent                                                  |
-| ------------ | ----------------------------------------------------------------- |
-| `check`      | `npm run check:ci` on Linux, `npm run check` on macOS and Windows |
-| `repository` | `npm run lint:workflows` and `npm run security`                   |
-| `required`   | Fails unless both jobs above succeeded                            |
+| Job          | Local equivalent                                                           |
+| ------------ | -------------------------------------------------------------------------- |
+| `check`      | `npm run check:ci` on Linux, `npm run check` on macOS and Windows          |
+| `repository` | `npm run lint:workflows`, `npm run security` and `npm run scan:repository` |
+| `required`   | Fails unless both jobs above succeeded                                     |
 
 - Each `run:` step starts one command. Put conditions, loops and pipelines in a tested file under `scripts/`, not in YAML.
 - Keep CI and local entry points identical, so a CI failure can be reproduced on a workstation.
