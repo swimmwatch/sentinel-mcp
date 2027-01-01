@@ -1,34 +1,34 @@
-# 03: Start the core only behind the VPN guard
+# 03: Integrate the restricted core with the approved VPN owner
 
-**What to build:** The operator can start a restricted core that uses the VPN service's network namespace only after its approved policy is in effect, and can stop or replace the network without any unguarded core start.
+**What to build:** Connect the restricted Sentinel core to the existing approved VPN-owned namespace using the provider's ordinary interface readiness and normal dependency order. Keep the image independently verifiable. This does not certify fail-closed operation or authorize deployment.
 
 **Group:** 2
 **Blocked by:** [01, pinned image](01-pinned-stdio-image.md) and [02, Sentinel configuration conformance](02-synthetic-stand-controls.md).
 **Status:** ready-for-agent
 
-**Verification:** partial. The app declarations passed offline Compose checks. No approved Sentinel-compatible VPN-owner contract, policy-ready signal or network replacement ordering has been established for the fragment. Ticket 03 remains open; progress is 2/5.
+**Verification:** partial. Offline Compose checks used inert input; they did not verify an actual provider or the current image. The [owner clarification](../task.md#owner-correction-2027-01-02-020401-msk) removes the proposed additional policy-ready and replacement contract as prerequisites for this application integration. Ticket 03 remains open at 2/5. Live containment and safe deployment remain unverified in SNT-12.
 
 ## Inputs and test seam
 
-- [Spec: runtime, network and lifecycle](../spec.md#implementation-decisions), [startup/replacement criteria](../spec.md#expected-outcomes-and-actual-status).
+- [Spec: runtime, network and lifecycle](../spec.md#implementation-decisions), [ordinary readiness and evidence limits](../spec.md#expected-outcomes-and-actual-status).
 - [Approved installation design](../../../docs/technical-design.md#L318-L327), [core isolation ADR](../../../docs/adr/0002-keep-sources-and-scripts-out-of-the-core-process.md#L1-L14).
-- Reuse 01's image/stdio evidence and 02's conformance checklist. Check Sentinel's resolved declarations and the existing no-network lifecycle seam where observable. No stand, tunnel client, network probe, new core hook, listener, or isolation mechanism.
+- Preserve 01's historical image/stdio evidence and use the clarified 02 checklist. Check the current pinned image independently and Sentinel's own resolved declarations and existing no-network stdio seam. Normal trusted registry artifact acquisition is only for the established build if needed and permitted. No product external traffic, stand, tunnel client, new readiness signal or isolation mechanism.
 
 ## Expected file changes and ownership
 
-- Own product `compose.yaml` and the VPN-owned policy/readiness assets in the reserved `containers/vpn/` directory, with this ticket's evidence. The support asset format must follow the approved mechanism; this reservation does not choose a new one. Do not edit the image recipe, core source, synthetic fixture, outage procedure, or operator guide.
+- Own only Sentinel's application `compose.yaml` and this ticket's evidence. Use the existing approved provider interface; do not add provider policy, health probes, replacement automation or files in `containers/vpn/`. Do not edit the image recipe, core source, historical fixture, outage procedure or operator guide. If a necessary adaptation would require a genuinely new mechanism or live access, leave it unimplemented and deployment not ready.
 
 ## Done when
 
-- [ ] The resolved Sentinel configuration declares the pinned stdio image, non-root, read-only root, no Linux capabilities, no privilege escalation or Docker socket, no published ports, the 256 MiB and half-CPU ceilings, and an explicit finite process ceiling. Distinguish those declarations from effective settings observed in a no-network process check.
-- [ ] The configuration assigns the core only the VPN-owned namespace and gives it no network-management rights or alternate network. The declared policy allows loopback and traffic carried inside the VPN and permits only the VPN service's encrypted peer transport off-tunnel. It denies direct application traffic, including IPv4, IPv6, DNS, access to the peer exception, and paths to the host or other containers.
-- [ ] The startup dependency refuses unguarded execution when the policy input is missing or not ready; no fallback dependency or attachment is declared. Check rendered Sentinel configuration and any applicable no-network lifecycle observation; do not start a VPN to see successful readiness.
-- [ ] Sentinel's lifecycle orders dependent stop before VPN shutdown or network replacement and restarts only after the replacement policy is in effect. Identify which ordering checks were static or actually exercised, with no host policy change.
+- [ ] Preserve or obtain the verified current pinned stdio image identity independently using established tooling. Record its manifest, revision and no-network stdio evidence, or the exact limitation. Check resolved app declarations for non-root, read-only root, no Linux capabilities, privilege escalation, Docker socket or published ports, the 256 MiB and half-CPU ceilings, and a finite process ceiling. Keep declared and observed settings separate.
+- [ ] The core is declared only in the approved VPN owner's namespace, with no network-management rights or alternate attachment. Do not add a direct IPv4, IPv6 or DNS path or an app exception to the provider's encrypted peer transport. Verify Sentinel's declarations, not the owner's packet handling or live fail-closed behavior.
+- [ ] The startup dependency uses the existing approved provider's ordinary interface-ready result, with no fallback for missing or unready provider and no substitute healthcheck. Check resolved declarations with safe inputs and do not start a VPN. Ordinary readiness is not a guard attestation, and an inert parse input cannot confirm actual provider compatibility.
+- [ ] Review the existing normal reverse stop relationship in Sentinel's declarations and any applicable no-network app lifecycle observation. Do not implement or certify live replacement ordering here; note its unverified state at the SNT-12 deployment gate.
 - [x] Record sanitized expected/actual results, exits, and any unverified case. [04](04-vpn-failure-proof.md) verifies Sentinel's integration; no VPN fault matrix or third-party certification is part of 03.
 
 ## Declarative implementation receipt
 
-This is the historical first implementation. The [review correction](#group-2-review-correction-receipt) supersedes its image selection and clarifies the lifecycle limits.
+The receipts below preserve historical evidence and findings under their then-current acceptance. The [latest owner clarification](#ordinary-readiness-scope-readback) supersedes the proposed extra policy signal as a Task prerequisite; it does not change any observation recorded below.
 
 The tested app tree is `4ea8be8313e256b53ef035f791ac97c85acd7d98` on Task base `17c715f694603ee1580c9f43bfc92d6dc5c34b0f`. The base contains no tracked Sentinel VPN service, policy or readiness contract. The historical stand is not that input. [The app fragment](../../../compose.yaml) therefore does not resolve on its own. It declares the logical owner service `vpn`; a matching service name or an arbitrary healthy status is **not** evidence of the approved guard. No VPN implementation or readiness probe is supplied by this fragment.
 
@@ -116,3 +116,9 @@ Read-only follow-up on Task revision `1db7801b9a7b587d1e1ba4b6226ab0f353673c66`.
 **Current application image identity: not verified.** Local Docker metadata readback succeeded (`0`). The exact approved Node base reference, its canonical index and checked platform references, and the historical application manifest by both repository digest and local ID were not found (`1` each). The declared application repository name had zero local rows (`0`). No image archive was found in the Task QA inventory. The [runtime recipe](../../../Dockerfile#L15-L20) copies the package manifest, which differs from the [verified 01 image tree](01-pinned-stdio-image.md#group-1-review-correction-receipt); the old manifest digest is not the current build identity. A prior cache hit does not establish that the current inputs are available through an offline build path. A no-network application run or build-step network restriction does not prevent the builder from resolving a missing base through a registry. No build, pull, load, or container run was attempted. There is no current artifact digest or new stdio observation to publish.
 
 **Disposition:** progress remains **2/5** and 03 remains open. The architecture choice is settled; no technical instructions or new mechanism are requested. The missing condition for dependent work is an already approved, reviewable equivalent contract attesting to active policy and guarded replacement. If no such contract is available, deferring the dependent work is a scope decision for the owner; the fail-closed requirement is unchanged and interface health is not guard readiness. Separately, a verified current local application artifact or the exact pinned inputs through an approved offline path would unblock the independent image check. The earlier parser results, repository gate and historical stdio receipt retain their recorded scope. No Group 3, live VPN check, PR, merge to `main`, or deployment.
+
+## Ordinary readiness scope readback
+
+The [owner's 02:04 clarification](../task.md#owner-correction-2027-01-02-020401-msk) supersedes the earlier requirement for a separate policy-ready or guarded-replacement contract before application integration. For 03 the approved provider's ordinary interface-ready result is the app dependency. Keep the existing VPN-owned namespace and normal lifecycle; do not broaden access or invent a second signal. The earlier finding that interface health does not attest to active fail-closed policy remains true. It bounds the evidence, not the approved use of ordinary readiness. Live fail-closed verification and the deployment go/no-go remain with SNT-12 and have not passed here.
+
+At this correction, the app fragment and prior offline parser evidence are unchanged. Align Sentinel's next declaration and its explanation with the existing provider interface only. Inert input established no live compatibility, containment or guarded replacement. The earlier missing-current-image result is retained; the next independent image step may use established approved package/image tooling and normal trusted registry artifact acquisition if needed and permitted, then verify the pinned local image with application networking disabled. No image was built or tested for this documentation correction. If either integration or image work cannot proceed within these boundaries, report the exact condition without inventing a mechanism or marking deployment ready. Progress is **2/5**; no Group 3 work, PR, merge or deployment.
