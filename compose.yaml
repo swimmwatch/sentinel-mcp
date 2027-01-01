@@ -1,5 +1,5 @@
-# App fragment only. The trusted network owner must define the vpn service and
-# report healthy only when its egress guard is in effect. Sentinel supplies neither.
+# App fragment only. The approved vpn service supplies ordinary interface readiness.
+# Its health does not attest to fail-closed operation.
 services:
   core:
     # Use the verified manifest digest of the current approved local Sentinel build.
