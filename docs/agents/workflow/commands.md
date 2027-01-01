@@ -61,7 +61,7 @@ What a Task needs from outside, such as the way to the VPS or a key, lies in `.l
 - After the claim, read the line of the Task in `README.md` there and run `~/workspaces/sentinel-mcp/.local/access/check.sh <id>`. Ask the owner at once for what is missing, with that line. Other parts of the Task go on.
 - Give a key to a program by its path or through standard input. Never open, print, quote or copy one, also not into a worktree, a command line, evidence or a report.
 - Addresses, accounts and numbers from this folder stay out of public texts too.
-- A key in the folder is no permission. Every [deployment](../../../WORKFLOW.md#deployment) still needs the owner's yes.
+- A key in the folder opens more than a Task may do. On the VPS only the [deployment](../../../WORKFLOW.md#deployment) rules say what is allowed.
 
 ## Checks
 

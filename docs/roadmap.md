@@ -116,4 +116,4 @@ Each Task also updates the guides, the security boundaries, the list of log even
 
 - Descriptions of milestones 3 to 6 are drafts. They are read again in full at the acceptance before them and corrected by what was learnt.
 - The live check in SNT-16 may change the delivery. Therefore it comes before any watcher is built.
-- Each deployment needs the owner's approval.
+- Deployments of Sentinel MCP need no approval by themselves. The [workflow](../WORKFLOW.md#deployment) says what still does.
