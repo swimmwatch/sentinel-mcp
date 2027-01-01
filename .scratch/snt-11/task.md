@@ -39,6 +39,18 @@ The configured provider is `openai-codex`. The model and reasoning pairs were ch
 3. **Negative cases:** test peer loss, route loss and VPN network loss separately and include startup before readiness and network replacement. In each fault, verify that application requests and DNS cannot complete via an off-tunnel path, and observe no direct app traffic outside the tunnel, including IPv4, IPv6 and DNS over UDP and TCP. Check the peer exception separately: the only permitted off-tunnel traffic from the VPN namespace is the intended encrypted peer transport, not an app request to the same destination. Distinguish blocked traffic from a missing probe or broken observation point. Restore the healthy control or restart into it after each case.
 4. **Evidence and cleanup:** keep sanitized expected/actual results and exit status per case, with separate inside/outside observations. Use only disposable resources owned by the stand and remove them after confirming shutdown. If the stand cannot exercise a case (for example IPv6 or an independent outside observer), record it as unverified, not passed. Keep this functional proof separate from the ordinary test suite and from SNT-12 live acceptance.
 
+## Cut: ticket map
+
+Source: [approved specification](spec.md) at `ec65ebc9e625217e3f72f9816a2ebc0e866d4e32`. Groups run in order; tickets in one group have disjoint write scopes and use separate owned check resources. Blockers below are direct; earlier prerequisites are inherited.
+
+- **Group 1 — [01: Run the pinned stdio image](issues/01-pinned-stdio-image.md).** No blockers. Stories 1–3: pinned build and unchanged stdio behavior at the image boundary.
+- **Group 1 — [02: Validate the synthetic stand and its observers](issues/02-synthetic-stand-controls.md).** No blockers. Stories 8 and 14: healthy fixture traffic and independent observation controls; no product policy claim.
+- **Group 2 — [03: Start the core only behind the VPN guard](issues/03-guarded-core-start.md).** Blocked by 01 and 02. Stories 4–8 and 11–13: effective runtime limits, guarded lifecycle, healthy tunnel and narrow peer exception.
+- **Group 3 — [04: Prove containment during VPN failure](issues/04-vpn-failure-proof.md).** Blocked by 03. Stories 9–14 and 16: separate fault cases, no direct app traffic and explicit evidence limits.
+- **Group 4 — [05: Operate the guarded setup from the guide](issues/05-guarded-operations-guide.md).** Blocked by 04. Stories 15–16: reproducible build, start, stop and replacement, verification and evidence traceability.
+
+The operator guide uses the completed verification procedure, so it follows the failure-proof ticket. If existing access is not enough for the isolated stand, the owner supplies the environment; the image work can continue, but the stand-dependent checks cannot pass without evidence. The cut adds no product contract, access, technology, or live acceptance; the two evidence boundaries in the specification still apply.
+
 ## Comments
 
 - 2027-01-01 20:40:30 UTC: The owner authorized taking the entire ready queue in automatic mode.
@@ -46,3 +58,4 @@ The configured provider is `openai-codex`. The model and reasoning pairs were ch
 - 2027-01-01 20:54:57 UTC: The owner confirmed the cap of five as a permanent workflow change to be recorded separately. This Task does not edit the workflow.
 - 2027-01-01 UTC: Verified on the owner’s board that SNT-11 was queued and open, with no blockers or separate start condition. Created `task-snt-11` from current `main` for the Claim.
 - 2027-01-01 UTC: Prepared from the approved design, current stdio code and prior evidence. The complex route `openai-codex/gpt-6.2-sol` / `xhigh` was confirmed; no subagents were used. No new owner answer was needed. No stand, product change, PR, merge or deployment in this step.
+- 2027-01-01 UTC: Cut the approved specification into five tickets in four groups. No new owner decision or evidence seam was needed. This step changed only the Task record and tickets.
