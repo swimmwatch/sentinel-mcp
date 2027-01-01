@@ -4,25 +4,13 @@ This is a manual, offline check of Sentinel's [application fragment](../../../co
 
 ## Verify the evidence inputs
 
-1. Use a clean Task checkout and the existing Bash, Git, Compose, Node and SHA-256 tooling. Record the revision and Compose version. Read the tracked `compose.yaml` before rendering: it must be only the local Sentinel declaration, with no includes, external files or provider definition. Do not substitute any installation files, environment files, private settings or the [historical stand](stand/README.md).
-2. Set `QA03` to the approved, durable `.local/qa/snt-11/03-ordinary-readiness` receipt directory, outside the ticket worktree. Verify its checksums and all 14 build inputs with the commands below. The checksum list is itself pinned in the [resolved 03 receipt](../../../.scratch/snt-11/issues/03-guarded-core-start.md#current-image-and-ordinary-readiness-verification). Also review the input allowlist, build recipe and receipt; the list must still cover every build input. If evidence is absent or damaged, or inputs differ, report reuse as blocked. Do not assume that equal source plus a new build yields the same digest, or substitute 01, the Node base, an exporter config digest, a tag or packaged-module checks.
-3. Use the reviewed `verified-ref` separately as the source for `SENTINEL_IMAGE_DIGEST` (64 lowercase hex characters, without `sha256:`). The assertion below compares the resolved full reference to the independent, exact manifest documented by 03. A syntactically valid different value can parse; it must fail the assertion. This does not look up or establish current image availability.
-
-```bash
-set -euo pipefail
-list=normal-build.zOwd7gI4/build-inputs.sha256
-(cd "${QA03:?}" && sha256sum --strict -c SHA256SUMS)
-printf '%s  %s\n' a6e59133ff41788abed0b2d67b958c369c83dedcbce2b3a2312ded449878f2a9 "$list" |
-  (cd "$QA03" && sha256sum --strict -c -)
-test "$(wc -l < "$QA03/$list")" -eq 14
-sha256sum --strict -c "$QA03/$list"
-IFS= read -r reviewed_ref < "$QA03/verified-ref"
-export SENTINEL_IMAGE_DIGEST="${reviewed_ref#sentinel-mcp@sha256:}"
-```
+1. Use a clean Task checkout and the trusted installed Bash, Git, Compose, Node and SHA-256 tools. Record the revision and Compose version. Read the tracked `compose.yaml` before rendering: it must be only the local Sentinel declaration, with no includes, external files or provider definition. Do not substitute any installation files, environment files, private settings or the [historical stand](stand/README.md).
+2. Set `QA03` to the exact canonical path of the approved durable `.local/qa/snt-11/03-ordinary-readiness` directory under the main checkout (the parent of the repository's common `.git` directory), not a copy or alias. Use stable local evidence with no concurrent changes during verification. The commands below pin the whole 44-entry `SHA256SUMS` independently from the durable receipt before using any entries. They verify the evidence paths and hashes, then independently verify the build-input list pinned in the [resolved 03 receipt](../../../.scratch/snt-11/issues/03-guarded-core-start.md#current-image-and-ordinary-readiness-verification) and all 14 current build inputs. Also review the input allowlist, build recipe and receipt; the list must still cover every build input. If evidence is absent or damaged, or inputs differ, report reuse as blocked. Do not assume that equal source plus a new build yields the same digest, or substitute 01, the Node base, an exporter config digest, a tag or packaged-module checks.
+3. Use only the verified `verified-ref` as the digest source (64 lowercase hex characters, without `sha256:`). Reuse 03's no-network proof only when the evidence and exact model check pass. The model assertion compares the resolved full reference to the independent, exact manifest documented by 03. A syntactically valid different value can parse; it must fail the assertion. This does not look up or establish current image availability.
 
 ## Compare the resolved model
 
-Run the following in a Bash subshell from the checkout root after the evidence checks. Set `QA_RUN` to a new, owned attempt directory under `.local/qa/snt-11/`, and retain sanitized status output there. The expected JSON normalization below is for Compose `2.40.3+ds1-0ubuntu1`. If a different version normalizes differently, report the mismatch and review it; do not broaden the expected application settings. The input named `vpn` is inert parser data with no healthcheck. Its service name satisfies resolution only; it is not the approved provider and cannot test health or policy.
+Run the following Bash subshell from the checkout root. Evidence verification runs before any model renders. Set `QA_RUN` to a new, owned attempt directory under `.local/qa/snt-11/`, and retain sanitized status output there. The expected JSON normalization below is for Compose `2.40.3+ds1-0ubuntu1`. If a different version normalizes differently, report the mismatch and review it; do not broaden the expected application settings. The input named `vpn` is inert parser data with no healthcheck. Its service name satisfies resolution only; it is not the approved provider and cannot test health or policy.
 
 ```bash
 (
@@ -30,10 +18,63 @@ Run the following in a Bash subshell from the checkout root after the evidence c
   root=$(pwd -P)
   qa=$(realpath "${QA_RUN:?}")
   [[ "$qa" == "$root"/.local/qa/snt-11/* && -d "$qa" ]]
-  [[ ${SENTINEL_IMAGE_DIGEST:-} =~ ^[0-9a-f]{64}$ ]]
+
+  refuse_evidence() {
+    printf '03 evidence refused: %s\n' "$1" >&2
+    exit 1
+  }
+
+  regular_file_under() {
+    local path=$1 relative=$2 LC_ALL=C
+    [[ $relative =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
+    case /$relative/ in */./*|*/../*) return 1 ;; esac
+    while [[ $relative == */* ]]; do
+      path+=/"${relative%%/*}"
+      [[ ! -L $path && -d $path ]] || return 1
+      relative=${relative#*/}
+    done
+    [[ ! -L $path/$relative && -f $path/$relative ]]
+  }
+
+  check_paths() {
+    local base=$1 manifest=$2 expected_count=$3 count=0 line
+    local record='^[0-9a-f]{64}  (.+)$'
+    while IFS= read -r line; do
+      [[ $line =~ $record ]] && regular_file_under "$base" "${BASH_REMATCH[1]}" || return 1
+      count=$((count + 1))
+    done < "$manifest"
+    [[ $count -eq $expected_count ]]
+  }
+
+  common=$(env -i PATH="$PATH" git rev-parse --path-format=absolute --git-common-dir)
+  main=${common%/*}
+  qa03=$main/.local/qa/snt-11/03-ordinary-readiness
+  [[ ${common##*/} == .git && ${QA03:-} == "$qa03" && $(realpath -e -- "$main") == "$main" ]] ||
+    refuse_evidence 'use the approved canonical QA03 root'
+  for directory in "$main/.local" "$main/.local/qa" "$main/.local/qa/snt-11" "$qa03"; do
+    [[ ! -L $directory && -d $directory ]] || refuse_evidence 'QA03 root is missing or not a plain directory path'
+  done
+
+  regular_file_under "$qa03" SHA256SUMS || refuse_evidence 'missing or non-regular SHA256SUMS'
+  printf '%s  %s\n' 3c81afaf5496956966d61d44a2439647ebdaf4399ee99f83ea459751f80fd9a5 SHA256SUMS |
+    (cd "$qa03" && sha256sum --strict -c -) || refuse_evidence 'whole SHA256SUMS did not match'
+  check_paths "$qa03" "$qa03/SHA256SUMS" 44 || refuse_evidence 'expected 44 contained regular evidence files'
+  (cd "$qa03" && sha256sum --strict -c SHA256SUMS) || refuse_evidence 'retained evidence did not match'
+
+  list=normal-build.zOwd7gI4/build-inputs.sha256
+  printf '%s  %s\n' a6e59133ff41788abed0b2d67b958c369c83dedcbce2b3a2312ded449878f2a9 "$list" |
+    (cd "$qa03" && sha256sum --strict -c -) || refuse_evidence 'independent build-input list did not match'
+  check_paths "$root" "$qa03/$list" 14 || refuse_evidence 'expected 14 contained regular build inputs'
+  sha256sum --strict -c "$qa03/$list" || refuse_evidence 'current build inputs did not match'
+  IFS= read -r reviewed_ref < "$qa03/verified-ref" || refuse_evidence 'missing verified reference'
+  [[ $reviewed_ref =~ ^sentinel-mcp@sha256:[0-9a-f]{64}$ ]] || refuse_evidence 'invalid verified reference'
+  digest=${reviewed_ref#sentinel-mcp@sha256:}
+
   scratch=$(mktemp -d "$qa/parser.XXXXXXXX")
   trap '[[ $(realpath -- "$scratch") == "$scratch" && -d "$scratch" && ! -L "$scratch" ]] && rm -r -- "$scratch" || exit 1' EXIT
   docker_bin=$(type -P docker)
+  node_bin=$(type -P node)
+  mkdir "$scratch/node-home"
   printf 'services:\n  vpn:\n    image: parse-only\n    pull_policy: never\n    network_mode: none\n' > "$scratch/parser.yaml"
   printf 'services:\n  unrelated:\n    image: parse-only\n    pull_policy: never\n    network_mode: none\n' > "$scratch/wrong-owner.yaml"
 
@@ -52,7 +93,7 @@ Run the following in a Bash subshell from the checkout root after the evidence c
 
   assert_model() {
     local rc=0
-    node --input-type=module - "$scratch/$1.json" <<'JS' || rc=$?
+    env -i HOME="$scratch/node-home" "$node_bin" --input-type=module - "$scratch/$1.json" <<'JS' || rc=$?
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -91,13 +132,14 @@ JS
   }
 
   parser=(-f "$scratch/parser.yaml")
-  digest=$SENTINEL_IMAGE_DIGEST
   render exact "$digest" "${parser[@]}"
   assert_model exact
   render repeat "$digest" "${parser[@]}"
   assert_model repeat
-  cmp -s "$scratch/exact.json" "$scratch/repeat.json"
-  printf 'repeat: byte comparison exit 0\n'
+  rc=0
+  cmp -s "$scratch/exact.json" "$scratch/repeat.json" || rc=$?
+  printf 'repeat: byte comparison exit %s\n' "$rc"
+  if ((rc != 0)); then exit "$rc"; fi
 
   reject absent-owner "$digest" 'depends on undefined service "vpn"'
   reject wrong-owner "$digest" 'depends on undefined service "vpn"' -f "$scratch/wrong-owner.yaml"
@@ -122,8 +164,8 @@ Use a row per check: criterion, source and tested revision; evidence kind; expec
 
 | Check                          | Expected result and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Evidence and build-input match | Checksum-list, 14 input and exact manifest comparisons succeed (`0`). A mismatch or missing evidence blocks reuse.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Resolved app model             | Both renders and exact comparisons succeed (`0`), with equal model bytes. Missing/wrong service and absent/empty digest are parser refusals (`1`, no model). A valid but wrong digest parses (`0`) and the comparison refuses it (`1`). Neither render nor refusal runs a service.                                                                                                                                                                                                                                                   |
+| Evidence and build-input match | Pinned 44-entry manifest, all evidence files, independent 14-entry input list, current build inputs and exact image reference comparisons succeed (`0`). An unapproved path, missing file or mismatch blocks reuse.                                                                                                                                                                                                                                                                                                                  |
+| Resolved app model             | Both renders and clean-environment Node comparisons succeed (`0`), with equal model bytes. Record the actual byte-comparison exit even on mismatch (`1`) or compare error (`2`). Missing/wrong service and absent/empty digest are parser refusals (`1`, no model). A valid but wrong digest parses (`0`) and the comparison refuses it (`1`). Neither render nor refusal runs a service.                                                                                                                                            |
 | Reused 03 no-network stdio     | For the hash-matched image only: non-root Node and MCP identity/capabilities, protocol-only stdout, sanitized diagnostics, EOF and `SIGTERM` with input still open (`0` each); invalid argument and setting (`2` and `1`). Cite the [03 observation](../../../.scratch/snt-11/issues/03-guarded-core-start.md#current-image-and-ordinary-readiness-verification) with its tested tree and exits. Distinguish process shutdown from declared reverse service order. Do not build, pull, look up or run an image again for this check. |
 | Required local repository gate | Run `npm run check` with the existing locked project tooling and record actual results, including unsuccessful attempts. See [required checks](../../../WORKFLOW.md#required-checks) for Git and conditional checks. Report hosted `required` CI as pending unless actually observed for the later PR; these local checks are not CI.                                                                                                                                                                                                |
 | Live outcomes and deployment   | `Not run` here: real provider compatibility and health, actual start/stop order, effective runtime restrictions, live fail-closed behavior on peer/route/network loss and safe replacement. Denial of direct IPv4, IPv6 and UDP/TCP DNS, and the provider-only encrypted peer exception, are confidentiality requirements, not packet observations. No tunnel behavior, live sizing or safe deployment acceptance is inferred. SNT-12's live and deployment gate remains pending.                                                    |
