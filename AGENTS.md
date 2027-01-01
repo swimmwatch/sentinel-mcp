@@ -36,11 +36,18 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 
 ## Maintenance
 
-- Keep test data synthetic. Clean up only the processes and temporary files a test created, including on failure. Never include raw event data in reports.
+- Follow [Run resources and cleanup](#run-resources-and-cleanup). Never include raw event data in reports.
 - Do not reformat skills, Task files or generated files. Do not commit dependencies, reports or build output.
 - CI runs for pull requests only. Do not add push, schedule or manual triggers.
 - Keep CI read-only, pin actions by full commit and never expose secrets to untrusted changes. See [security boundaries](SECURITY.md).
 - Commit, push and publish only on explicit request. Approval to implement does not include them. The owner's command to take a Task is that request for the branches, commits, pull request and merge of this Task, as [WORKFLOW.md](WORKFLOW.md) describes. Tags, releases and packages always need their own. Use Conventional Commits, one logical change per commit, and review the staged diff first.
+
+### Run resources and cleanup
+
+- Reuse the existing development profile, tooling and safe shared dependencies rather than starting a duplicate stack. Use the project's native runner on the host. Use an application container only for a justified image or entrypoint check, subject to existing approvals. Start only services the check needs; do not add services to match these examples. Use synthetic data only, never production or user data. Existing security, evidence, protected fixture and test environment rules take precedence.
+- Before launching, record the worktree and run identity, owned resources and relevant endpoints and ports in the local run record. Use safe labels where the project forbids recording actual values; keep operational details out of public artifacts. Where applicable, isolate each run with its own PostgreSQL database and role, S3 bucket, vector collection or tenant, and RabbitMQ vhost or queues. Isolate all Redis consumers with a run namespace or exclusive logical database, and use separate Pub/Sub channels where applicable. Never use `FLUSHALL` or flush a shared, persistent or foreign database. Use `FLUSHDB` only on a verified disposable logical database allocated exclusively to the current run. If ownership or isolation cannot be verified, stop before provisioning or writing.
+- After each check, successful or failed, preserve the necessary sanitized evidence, gracefully stop only processes owned by the run, and verify that their listeners were released. Remove only verified disposable resources owned by the run and no longer in use, including generated worktree dependencies and indexes. Keep shared caches, services and volumes, persistent development data, and resources belonging to the owner, other runs or retained runs. Do not use blanket pruning, broad process kills or a new cleanup service.
+- At confirmed merge or closure, before removing a worktree or local branch, preserve the required sanitized receipts, commands and exit statuses, logs and artifacts, including failures, in the approved durable location outside the worktree. Verify the copied files by hash and record retained exceptions. Remove only your own clean worktree and local branch after confirming they are merged and no longer active. Do not remove active, paused, dirty, unmerged, unverified or foreign worktrees. Closure alone does not authorize deleting unmerged work. If anything is uncertain or removal is refused, leave it and report why; do not force removal.
 
 ## Watcher boundaries for future work
 
