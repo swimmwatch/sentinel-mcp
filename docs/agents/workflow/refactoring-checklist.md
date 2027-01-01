@@ -1,4 +1,4 @@
-<!-- setup-project-workflow 1.2.0 · project: written at the setup, yours to change -->
+<!-- setup-project-workflow 1.3.0 · project: written at the setup, yours to change -->
 
 # Refactoring checklist
 

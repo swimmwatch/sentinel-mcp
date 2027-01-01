@@ -10,7 +10,7 @@ Tasks are issues of this GitHub repository. Their records, specs and tickets are
 
 ### Project workflow
 
-A Task that Dot or a Task Session carries follows [WORKFLOW.md](WORKFLOW.md) with its rule files in `docs/agents/workflow/`. Other work does not.
+A Task that Dot or a Task Session carries follows [WORKFLOW.md](WORKFLOW.md) with its rule files in `docs/agents/workflow/`. In a Task Session, while only your subagents or jobs work, wait inside the turn as [Waiting](docs/agents/workflow/steps.md#waiting) says. Other work does not follow this workflow.
 
 ### Domain docs
 
