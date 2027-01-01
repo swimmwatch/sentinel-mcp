@@ -50,7 +50,9 @@ git add ".scratch/$id/task.md" && git commit -m "docs: claim SNT-$n"
 git push --porcelain -u origin "task-$id" # the claim holds only on [new branch]
 ```
 
-Count the active runs again. Over `max_active_tasks` the run whose branch name sorts last cancels its own claim in its record and pushes that record without force. It touches no other branch.
+Two branches whose records name each other as `**Pair:**` count as one run and sort by the earlier of their names. Claim them with one push after both worktrees hold their record: `git push --atomic origin task-<first> task-<second>`.
+
+Count the active runs again. Over `max_active_tasks` the run that sorts last cancels its own claim in its record and pushes that record without force, a pair both records with one atomic push. It touches no other branch.
 
 ## Checks
 

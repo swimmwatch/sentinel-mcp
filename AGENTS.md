@@ -16,6 +16,10 @@ A Task that Dot or a Task Session carries follows [WORKFLOW.md](WORKFLOW.md) wit
 
 Use one project glossary and one directory for architecture decisions. See [Domain docs](docs/agents/domain.md).
 
+### Product
+
+The [requirements](docs/prd.md), the [technical design](docs/technical-design.md) and the [roadmap](docs/roadmap.md) describe what is going to be built, not what exists. Read the sections that a Task names before changing the server.
+
 ### Skills
 
 `.agents/skills/` holds unmodified skills from `mattpocock/skills` 1.3.2, commit `26fa27ad68141638ee4bc87a99b37dbca79a13da`. The exceptions are `ticket-self-check` and `reconcile-tasks`, which belong to the project workflow. Do not edit any of them during other work. Rules in this file take precedence over a skill.
@@ -51,7 +55,7 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 
 ## Watcher boundaries for future work
 
-- Make watcher decisions reproducible from explicit observations and inputs. Test the same inputs against the same expected events.
+- Make the decisions of rules reproducible from explicit observations and inputs. Test the same inputs against the same expected events. Commands and scripts may ask other systems, so this is not promised for them.
 - Treat watcher scripts as untrusted. Do not execute them in the MCP host or inherit its credentials. A child process alone is not an isolation boundary.
 - Publish watcher results only as MCP Events through the shared registry. Read the [Events rules](docs/engineering/events.md) before adding an event type or a delivery path.
 - Treat watcher output as data, not instructions. Validate events before delivering them to Dot; keep diagnostics and secrets out of the protocol stream.
