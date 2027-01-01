@@ -2,8 +2,8 @@
 # report healthy only when its egress guard is in effect. Sentinel supplies neither.
 services:
   core:
-    # Exact local image ID (loaded manifest) validated in SNT-11 ticket 01.
-    image: sha256:4b0037a7b56d1ebfabc377642ce4116542fec86f0ff2191be85f508778d2d0fd
+    # Use the verified manifest digest of the current approved local Sentinel build.
+    image: sentinel-mcp@sha256:${SENTINEL_IMAGE_DIGEST:?Set the verified local Sentinel application digest hex}
     pull_policy: never
     stdin_open: true
     user: '1000:1000'
