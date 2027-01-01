@@ -6,6 +6,8 @@
 **Blocked by:** None (can start immediately).
 **Status:** ready-for-agent
 
+**Verification:** unverified in Compose and on the synthetic tunnel-side path. Loopback and static checks passed; this ticket remains open pending the owner's suitable local stand and the approved isolated tunnel-side path.
+
 ## Inputs and test seam
 
 - [Spec: roles and inputs](../spec.md#L9-L13), [synthetic local boundary and evidence](../spec.md#L41-L54), [agreed Prepare method](../task.md#L35-L40).

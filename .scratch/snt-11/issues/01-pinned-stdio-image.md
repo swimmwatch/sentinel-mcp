@@ -4,7 +4,7 @@
 
 **Group:** 1
 **Blocked by:** None (can start immediately).
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and test seam
 
@@ -18,10 +18,10 @@
 
 ## Done when
 
-- [ ] A build records the exact build/runtime image digests and resolves dependencies from the existing lock; the build context excludes local artifacts and credentials.
-- [ ] The image launches the same Node 24 stdio command as a non-root user; an MCP client sees the same identity and current capabilities with no port publication.
-- [ ] With synthetic input, stdout stays protocol-only and diagnostics do not echo private input. EOF alone and `SIGTERM` with input open each exit cleanly.
-- [ ] Record the pinned inputs, expected/actual image-check results and exit status, then stop and remove only the check's owned disposable resources. Production runtime limits and VPN attachment are verified in [03](03-guarded-core-start.md), not inferred from this run.
+- [x] A build records the exact build/runtime image digests and resolves dependencies from the existing lock; the build context excludes local artifacts and credentials.
+- [x] The image launches the same Node 24 stdio command as a non-root user; an MCP client sees the same identity and current capabilities with no port publication.
+- [x] With synthetic input, stdout stays protocol-only and diagnostics do not echo private input. EOF alone and `SIGTERM` with input open each exit cleanly.
+- [x] Record the pinned inputs, expected/actual image-check results and exit status, then stop and remove only the check's owned disposable resources. Production runtime limits and VPN attachment are verified in [03](03-guarded-core-start.md), not inferred from this run.
 
 ## Implementation self-check
 
