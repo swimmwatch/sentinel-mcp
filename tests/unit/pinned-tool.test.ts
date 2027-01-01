@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import process from 'node:process';
 import { expect, test, vi } from 'vitest';
-import { fetchVerified, runTool } from '#scripts/ci/pinned-tool';
+import { fetchVerified, runTool, withPinnedTool } from '#scripts/ci/pinned-tool';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 
 const url = 'https://example.invalid/releases/tool.tar.gz';
@@ -71,3 +71,34 @@ test('rejects a platform without a pinned release', async () => {
 
   await expect(runTool(tool, temporaryWorkspace())).rejects.toThrow('No pinned fixture release');
 });
+
+test.skipIf(process.platform === 'win32')(
+  'lets a caller capture a verified tool without leaking its output',
+  async () => {
+    const cache = temporaryWorkspace();
+    const asset = 'fixture.tar.gz';
+    writeFileSync(
+      join(cache, 'fixture'),
+      '#!/bin/sh\nprintf "synthetic output"\nprintf "synthetic diagnostic" >&2\nexit 3\n',
+      {
+        mode: 0o755,
+      },
+    );
+    execFileSync('tar', ['-czf', asset, 'fixture'], { cwd: cache });
+    const archive = readFileSync(join(cache, asset));
+    const release = { asset, sha256: createHash('sha256').update(archive).digest('hex') };
+    const archives = { [`${process.platform}-${process.arch}`]: release };
+    const tool = { name: 'fixture', releaseUrl: 'https://example.invalid', archives };
+
+    const cwd = join(cache, ...Array<string>(20).fill('sandbox'));
+    mkdirSync(cwd, { recursive: true });
+    const result = await withPinnedTool(
+      tool,
+      (binary) => spawnSync(binary, { cwd, encoding: 'utf8' }),
+      relative(process.cwd(), cache),
+    );
+
+    expect(result).toMatchObject({ status: 3, stdout: 'synthetic output', stderr: 'synthetic diagnostic' });
+    expect(readdirSync(cache).sort()).toEqual(['fixture', asset, 'sandbox']);
+  },
+);
