@@ -1,13 +1,28 @@
-import type { RequestListener } from 'node:http';
+import type { RequestListener, ServerResponse } from 'node:http';
 import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
 import type { HttpConfiguration } from '#src/configuration';
 import type { HttpMcpDispatch } from '#src/http-mcp';
+
+const maxActiveRequests = 16;
 
 function allowsOrigin(origins: readonly string[] | undefined, allowedOrigins: readonly string[]): boolean {
   if (origins === undefined) return true;
   const [origin] = origins;
   const allowed = origin !== undefined && allowedOrigins.includes(origin);
   return origins.length === 1 && allowed;
+}
+
+function waitForResponse(response: ServerResponse): Promise<void> {
+  if (response.destroyed || response.writableFinished) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onEnd = () => {
+      response.off('finish', onEnd);
+      response.off('close', onEnd);
+      resolve();
+    };
+    response.once('finish', onEnd);
+    response.once('close', onEnd);
+  });
 }
 
 /** Serve metadata and route MCP only after the configured header checks. */
@@ -29,6 +44,7 @@ export function createHttpBoundary(
   // The SDK challenge helper always adds an OAuth error to its 401 response.
   const quotedMetadataUrl = metadataUrl.replaceAll(/[\\"]/gu, String.raw`\$&`);
   const challenge = `Bearer resource_metadata="${quotedMetadataUrl}"`;
+  let activeRequests = 0;
 
   return (request, response) => {
     const { host: hosts, origin: origins } = request.headersDistinct;
@@ -48,8 +64,20 @@ export function createHttpBoundary(
       return;
     }
     if (path === resourceUrl.pathname) {
-      if (isReady()) void dispatch(request, response, challenge);
-      else response.writeHead(503, { connection: 'close' }).end();
+      if (!isReady() || activeRequests >= maxActiveRequests) {
+        response.writeHead(503, { connection: 'close' }).end();
+        return;
+      }
+
+      activeRequests += 1;
+      const ended = waitForResponse(response);
+      const dispatched = dispatch(request, response, challenge).catch(() => {
+        response.destroy();
+      });
+      // Neither ending the response nor settling the dispatch alone proves the exchange has ended.
+      void Promise.allSettled([ended, dispatched]).finally(() => {
+        activeRequests -= 1;
+      });
       return;
     }
     response.writeHead(404).end();
