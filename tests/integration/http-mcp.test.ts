@@ -79,6 +79,21 @@ test('the configured owner can discover a stateless modern Sentinel endpoint', a
   });
 });
 
+test('one Bearer credential may have more than one separating space', async () => {
+  const { env, ports, sign } = await startProvider();
+  await start(env, ports);
+  const token = await sign();
+  const authorization = `Bearer   ${token}`;
+  const response = await discover(ports.mcp, undefined, { headers: { authorization } });
+  expect(response.status).toBe(200);
+  const repeated = await discover(ports.mcp, undefined, {
+    headers: { Authorization: [authorization, authorization] },
+    delivery: 'continue',
+  });
+  expect(repeated.status).toBe(401);
+  expect(repeated.informational).toEqual([]);
+});
+
 test.each([
   { name: 'missing credential', kind: 'missing', status: 401 },
   { name: 'unusable bearer', kind: 'unusable', status: 401 },
@@ -172,6 +187,16 @@ test('accepts a 1 MiB discovery body and returns 413 above it with or without a 
     expect(rejected.informational).toEqual([]);
     expect(rejected.body.includes('io.modelcontextprotocol/serverInfo')).toBe(false);
   }
+  for (const method of ['GET', 'HEAD']) {
+    const rejected = await exchange(ports.mcp, {
+      path: '/mcp',
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-length': mib + 1 },
+      delivery: 'hold',
+    });
+    expect(rejected.status).toBe(413);
+    expect(rejected.informational).toEqual([]);
+  }
 });
 
 test('an ordinary disconnected request leaves the command able to serve and stop', async () => {
@@ -181,6 +206,38 @@ test('an ordinary disconnected request leaves the command able to serve and stop
   const disconnected = await discover(ports.mcp, token, { delivery: 'disconnect' });
   expect(disconnected.informational).toEqual([100]);
   expect((await discover(ports.mcp, token)).status).toBe(200);
+});
+
+test('disconnecting during signing-key retrieval does not interrupt the next owner request', async () => {
+  const release = Promise.withResolvers<void>();
+  const { env, ports, sign, keysRequested, keyRequests } = await startProvider({ holdKeys: release.promise });
+  const finish = await start(env, ports);
+  const token = await sign();
+  const client = new AbortController();
+  const reason = new Error('Synthetic client closed');
+  const cancelled = discover(ports.mcp, token, { delivery: 'continue', signal: client.signal }).then(
+    () => false,
+    (error: unknown) => error instanceof Error && error.cause === reason,
+  );
+
+  try {
+    await Promise.race([
+      keysRequested,
+      cancelled.then(() => {
+        throw new Error('Client ended before the key request reached the fixture');
+      }),
+    ]);
+    client.abort(reason);
+    expect(await cancelled).toBe(true);
+    const next = discover(ports.mcp, token);
+    release.resolve();
+    expect((await next).status).toBe(200);
+    expect(keyRequests()).toBe(1);
+  } finally {
+    client.abort();
+    release.resolve();
+  }
+  expect((await finish()).code).toBe(0);
 });
 
 test('there is no older handshake bridge and SDK refusals do not echo private request input', async () => {
@@ -195,7 +252,21 @@ test('there is no older handshake bridge and SDK refusals do not echo private re
   expect(legacy.body.includes(token)).toBe(false);
   expect(readJsonRpc(legacy.body)).toMatchObject({
     jsonrpc: '2.0',
-    error: { code: -32022, data: { supported: ['2026-07-28'] } },
+    error: { code: -32022, data: { supported: ['2026-07-28'], requested: '2025-06-18' } },
+  });
+
+  const revisionMarker = '2024-01-01';
+  const unknown = await discover(ports.mcp, token, {
+    headers: { 'mcp-method': 'initialize', 'mcp-protocol-version': revisionMarker },
+    body: JSON.stringify({
+      ...initializeRequest,
+      params: { ...initializeRequest.params, protocolVersion: revisionMarker },
+    }),
+  });
+  expect(unknown.status).toBe(400);
+  expect(unknown.body.includes(revisionMarker)).toBe(false);
+  expect(readJsonRpc(unknown.body)).toMatchObject({
+    error: { code: -32022, data: { requested: 'unknown' } },
   });
 
   const headerMarker = 'synthetic-request-header-marker';
@@ -207,6 +278,12 @@ test('there is no older handshake bridge and SDK refusals do not echo private re
   const result = await finish();
   expect(refused.status).toBe(400);
   expect([token, headerMarker, bodyMarker].some((value) => refused.body.includes(value))).toBe(false);
+  expect(
+    result.diagnostics.includes(
+      '"level":"warn","component":"http","event":"server.connection.error","type":"mcp_request_rejected"',
+    ),
+  ).toBe(true);
+  expect(result.diagnostics.includes('"level":"error"')).toBe(false);
   expect(
     [token, headerMarker, bodyMarker, env.SENTINEL_MCP_HTTP_OWNER_SUBJECT].some((value) =>
       result.diagnostics.includes(value),

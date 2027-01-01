@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
+  type AuthInfo,
   createMcpHandler,
+  INTERNAL_ERROR,
   isJSONRPCErrorResponse,
   McpServer,
   ProtocolErrorCode,
   requireBearerAuth,
+  SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import type { HttpConfiguration } from '#src/configuration';
@@ -14,6 +17,15 @@ import { metadata } from '#src/metadata';
 
 const maxRequestBodySize = 1024 * 1024;
 const protocolVersion = '2026-07-28';
+const publicRevisions = new Set([protocolVersion, ...SUPPORTED_PROTOCOL_VERSIONS]);
+const oversizedRequest = JSON.stringify({
+  jsonrpc: '2.0',
+  id: null,
+  error: {
+    code: -32_000,
+    message: `Payload Too Large: Request body must not exceed ${String(maxRequestBodySize)} bytes`,
+  },
+});
 
 export type HttpMcpDispatch = (
   request: IncomingMessage,
@@ -21,7 +33,20 @@ export type HttpMcpDispatch = (
   challenge: string,
 ) => Promise<void>;
 
-async function redactMcpError(response: Response): Promise<Response> {
+function publicRequestedRevision(data: unknown): string {
+  if (typeof data !== 'object' || data === null || !('requested' in data)) return 'unknown';
+  const { requested } = data;
+  if (typeof requested === 'string' && publicRevisions.has(requested)) return requested;
+  return 'unknown';
+}
+
+function reportMcpError(log: Log, internal: boolean): void {
+  log(internal ? 'error' : 'warn', 'http', 'server.connection.error', {
+    type: internal ? 'mcp_request_failed' : 'mcp_request_rejected',
+  });
+}
+
+async function redactMcpError(response: Response, log: Log): Promise<Response> {
   if (response.headers.get('content-type') !== 'application/json') return response;
   const body: unknown = await response.clone().json();
   if (!isJSONRPCErrorResponse(body)) return response;
@@ -34,12 +59,17 @@ async function redactMcpError(response: Response): Promise<Response> {
       ? {
           code,
           message: 'Unsupported protocol version',
-          data: { supported: [protocolVersion], requested: 'unknown' },
+          data: { supported: [protocolVersion], requested: publicRequestedRevision(body.error.data) },
         }
       : { code, message: 'MCP request rejected' };
   const headers = new Headers(response.headers);
   headers.delete('content-length');
-  return Response.json({ jsonrpc: body.jsonrpc, id: body.id, error }, { status: response.status, headers });
+  const sanitized = Response.json(
+    { jsonrpc: body.jsonrpc, id: body.id, error },
+    { status: response.status, headers },
+  );
+  reportMcpError(log, response.status >= 500 || code === INTERNAL_ERROR);
+  return sanitized;
 }
 
 function refuseBearer(
@@ -54,6 +84,33 @@ function refuseBearer(
   response.writeHead(status, { 'www-authenticate': challengeValue, connection: 'close' }).end();
 }
 
+function prepareBody(request: IncomingMessage, response: ServerResponse): boolean {
+  const declaredSize = Number(request.headers['content-length'] ?? 0);
+  if (declaredSize > maxRequestBodySize) {
+    response
+      .writeHead(413, { 'content-type': 'application/json', connection: 'close' })
+      .end(oversizedRequest);
+    return false;
+  }
+  if (request.headers.expect?.toLowerCase() === '100-continue') response.writeContinue();
+  return true;
+}
+
+async function authorizeWhileConnected(
+  response: ServerResponse,
+  check: (disconnected: Promise<undefined>) => Promise<AuthInfo | Response>,
+) {
+  if (response.destroyed) return undefined;
+  const disconnected = Promise.withResolvers<undefined>();
+  const onClose = () => disconnected.resolve(undefined);
+  response.once('close', onClose);
+  try {
+    return await Promise.race([check(disconnected.promise), disconnected.promise]);
+  } finally {
+    response.off('close', onClose);
+  }
+}
+
 /** Prepare the protected, stateless MCP dispatcher and its scoped close operation. */
 export function createHttpMcp(
   { issuer, jwksUrl, ownerSubject, resource, scope }: HttpConfiguration,
@@ -64,54 +121,58 @@ export function createHttpMcp(
     [customFetch]: (url, options) =>
       fetch(url, { ...options, signal: AbortSignal.any([options.signal, lifetime.signal]) }),
   });
-  const authorize = requireBearerAuth({
-    requiredScopes: [scope],
-    verifier: {
-      async verifyAccessToken(token) {
-        const { payload } = await jwtVerify(token, keys, {
-          issuer,
-          audience: resource,
-          subject: ownerSubject,
-          requiredClaims: ['exp'],
-        });
-        const { exp, scope: granted } = payload;
-        return {
-          token,
-          clientId: 'owner',
-          scopes: typeof granted === 'string' ? granted.split(' ') : [],
-          ...(exp !== undefined && { expiresAt: exp }),
-        };
+  const authorize = (request: Request, disconnected: Promise<undefined>) =>
+    requireBearerAuth({
+      requiredScopes: [scope],
+      verifier: {
+        async verifyAccessToken(token) {
+          const { payload } = await jwtVerify(
+            token,
+            async (header, jws) => {
+              // Stop this verifier's wait, leaving the shared key fetch under the handler's lifetime.
+              const key = await Promise.race([keys(header, jws), disconnected]);
+              if (!key) throw new Error('HTTP client disconnected');
+              return key;
+            },
+            { issuer, audience: resource, subject: ownerSubject, requiredClaims: ['exp'] },
+          );
+          const { exp, scope: granted } = payload;
+          return {
+            token,
+            clientId: 'owner',
+            scopes: typeof granted === 'string' ? granted.split(' ') : [],
+            ...(exp !== undefined && { expiresAt: exp }),
+          };
+        },
       },
-    },
-  });
-  const onerror = () => log('warn', 'http', 'server.connection.error', { type: 'mcp_request_failed' });
+    })(request);
+  const reportFailure = () => reportMcpError(log, true);
   const logger = {};
   const identity = { name: metadata.name, title: 'Sentinel MCP', version: metadata.version };
   const handler = createMcpHandler(
     () => new McpServer(identity, { logger, supportedProtocolVersions: [protocolVersion] }),
-    { legacy: 'reject', maxRequestBodySize, logger, onerror },
+    { legacy: 'reject', maxRequestBodySize, logger },
   );
   const handle = toNodeHandler(
-    { fetch: async (request, options) => redactMcpError(await handler.fetch(request, options)) },
-    { maxRequestBodySize, onerror },
+    { fetch: async (request, options) => redactMcpError(await handler.fetch(request, options), log) },
+    { maxRequestBodySize, onerror: reportFailure },
   );
 
   const dispatch: HttpMcpDispatch = async (request, response, challenge) => {
     try {
       const { authorization } = request.headersDistinct;
-      const value = authorization?.length === 1 ? authorization[0] : undefined;
+      const value =
+        authorization?.length === 1 ? authorization[0]?.replace(/^Bearer +/iu, 'Bearer ') : undefined;
       const headers = value === undefined ? {} : { authorization: value };
-      const auth = await authorize(new Request(resource, { headers }));
-      if (response.destroyed) return;
+      const auth = await authorizeWhileConnected(response, (disconnected) =>
+        authorize(new Request(resource, { headers }), disconnected),
+      );
+      if (auth === undefined || response.destroyed) return;
       if (auth instanceof Response) {
         refuseBearer(response, challenge, auth, authorization !== undefined);
         return;
       }
-
-      const declaredSize = Number(request.headers['content-length'] ?? 0);
-      if (request.headers.expect?.toLowerCase() === '100-continue' && declaredSize <= maxRequestBodySize) {
-        response.writeContinue();
-      }
+      if (!prepareBody(request, response)) return;
       await handle(
         {
           auth,
@@ -125,7 +186,7 @@ export function createHttpMcp(
       );
     } catch {
       if (response.destroyed) return;
-      onerror();
+      reportFailure();
       if (response.headersSent) response.destroy();
       else response.writeHead(500, { connection: 'close' }).end();
     }

@@ -54,13 +54,25 @@ export async function httpPorts(mcpPort = 0, healthPort = 0) {
 }
 
 /** Serve only synthetic public signing keys on an owned loopback port. */
-export async function startProvider({ available = true } = {}) {
+export async function startProvider({
+  available = true,
+  holdKeys,
+}: { available?: boolean; holdKeys?: Promise<void> } = {}) {
   const keys = await generateKeyPair(algorithm);
   const jwks = JSON.stringify({ keys: [await exportJWK(keys.publicKey)] });
+  const keysRequested = Promise.withResolvers<void>();
+  let requests = 0;
   const listener = await openListener((req, res) => {
     if (req.method === 'GET' && req.url === '/jwks') {
-      if (available) res.writeHead(200, { 'content-type': 'application/json' }).end(jwks);
-      else res.writeHead(503).end(keyServiceMarker);
+      requests += 1;
+      keysRequested.resolve();
+      const answer = () => {
+        if (res.destroyed) return;
+        if (available) res.writeHead(200, { 'content-type': 'application/json' }).end(jwks);
+        else res.writeHead(503).end(keyServiceMarker);
+      };
+      if (holdKeys) void holdKeys.then(answer, () => res.destroy());
+      else answer();
       return;
     }
     res.writeHead(404).end();
@@ -96,7 +108,7 @@ export async function startProvider({ available = true } = {}) {
     const signingKeys = kind === 'invalid-signature' ? await generateKeyPair(algorithm) : keys;
     return new SignJWT(claims).setProtectedHeader({ alg: algorithm }).sign(signingKeys.privateKey);
   };
-  return { env, ports, sign };
+  return { env, ports, sign, keysRequested: keysRequested.promise, keyRequests: () => requests };
 }
 
 interface HttpExchange {
@@ -105,10 +117,11 @@ interface HttpExchange {
   readonly path: string;
   readonly body?: string;
   readonly delivery?: 'chunked' | 'continue' | 'disconnect' | 'hold';
+  readonly signal?: AbortSignal;
 }
 
 /** Make an ordinary loopback exchange, optionally withholding or streaming the body. */
-export function exchange(port: number, { method, path, headers, body, delivery }: HttpExchange) {
+export function exchange(port: number, { method, path, headers, body, delivery, signal }: HttpExchange) {
   return new Promise<{
     informational: readonly number[];
     status: number | undefined;
@@ -120,6 +133,7 @@ export function exchange(port: number, { method, path, headers, body, delivery }
     if (body !== undefined && delivery !== 'chunked')
       requestHeaders['content-length'] = Buffer.byteLength(body);
     if (delivery === 'continue' || delivery === 'disconnect') requestHeaders.expect = '100-continue';
+    const watchdog = AbortSignal.timeout(timeoutMs);
     const req = request(
       {
         host: loopback,
@@ -128,7 +142,7 @@ export function exchange(port: number, { method, path, headers, body, delivery }
         method,
         headers: requestHeaders,
         agent: false,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, watchdog]) : watchdog,
       },
       (res) => {
         text(res)
