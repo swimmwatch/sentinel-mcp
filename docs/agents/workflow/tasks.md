@@ -39,7 +39,7 @@ One behaviour or one state of a screen. It names its inputs with file and line r
 
 ## What to test
 
-The project's own rules on tests win over this section. Test the code of this repository; take the tools it uses as working.
+The project's own rules on tests win over this section. Follow [Run resources and cleanup](../../../AGENTS.md#run-resources-and-cleanup) for checks. Test the code of this repository; take the tools it uses as working.
 
 - Ours are the rules of the Task, what we hand to a tool, how we read its answer and how we handle its documented failures.
 - One integration test per adapter shows that our call reaches the real tool. Every further case uses a substitute.

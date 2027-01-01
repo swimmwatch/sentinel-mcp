@@ -50,12 +50,17 @@ Count the active runs again. Over `max_active_tasks` a run gives up its own clai
 
 ## Checks
 
-From the root of the Task worktree. `npm run check` needs no network; the other two do.
+From the root of the Task worktree, in a fresh Bash invocation. Keep each attempt in a new directory and record commands and their exit statuses, including failures, before continuing. If you cannot create the evidence directory, stop and record the failure in the run record.
 
 ```sh
-set -o pipefail
-npm run check 2>&1 | tee ".local/qa/$id/check.log"
-npm run security && npm run lint:workflows # only when dependencies or .github/ change
+set -e -o pipefail
+qa=".local/qa/${id:?}"
+mkdir -p "$qa"
+out=$(mktemp -d "$qa/check.XXXXXXXX")
+status=(0 0)
+npm run check 2>&1 | tee "$out/check.log" || status=("${PIPESTATUS[@]}")
+printf 'npm run check -> exit %s\ntee -> exit %s\n' "${status[@]}" > "$out/status.log"
+test "${status[0]}" = 0 && test "${status[1]}" = 0 || exit 1
 git diff --check origin/main...HEAD
 for sha in $(git rev-list --no-merges origin/main..HEAD); do # Conventional Commits, at most 72 characters
   git log -1 --format=%s "$sha" | awk -v sha="$sha" '
@@ -63,24 +68,38 @@ for sha in $(git rev-list --no-merges origin/main..HEAD); do # Conventional Comm
 done
 ```
 
+`npm run check` needs no network. When dependencies or `.github/` change, run `npm run security` and `npm run lint:workflows` with separate logs and exit statuses using the same pattern. Both need network access.
+
 One test while working: `npx vitest run <path>`. A distribution test runs through npm: `npm run test:e2e`.
 
 Tried on 2026-12-31 on `main`: the whole check passed in 32 seconds, with 120 tests and 8 distribution tests.
 
 ## Product check
 
-From the root of the Task worktree. It packs the module, installs it into a folder of the Task and connects a client that shows the raw messages, because the client of the SDK drops capabilities it does not know:
+From the root of the Task worktree, in a fresh Bash invocation. The check packs the module into a new attempt directory and installs it into a new stand there, without replacing an earlier stand. It captures the protocol messages because the client of the SDK drops capabilities it does not know. Preserve only sanitized evidence.
 
 ```sh
-out="$PWD/.local/qa/$id" && rm -rf "${out:?}/stand" && mkdir -p "$out/stand"
-npm run build --silent && file=$(npm pack --silent --ignore-scripts --pack-destination "$out")
+set -e -o pipefail
+qa=".local/qa/${id:?}"
+mkdir -p "$qa"
+out=$(mktemp -d "$qa/product.XXXXXXXX")
+step='mkdir stand'
+trap 'rc=$?; printf "Product check (%s): exit %s\n" "$step" "$rc" > "$out/status.log" || exit 1' EXIT
+mkdir "$out/stand"
+step='npm run build --silent'
+npm run build --silent > "$out/build.log" 2>&1
+step='npm pack --silent --ignore-scripts'
+file=$(npm pack --silent --ignore-scripts --pack-destination "$out" 2> "$out/pack.log")
+test -f "$out/$file"
+step='write stand package.json'
 echo '{"private":true,"type":"module"}' > "$out/stand/package.json"
-npm install --prefix "$out/stand" --ignore-scripts --no-audit --no-fund "$out/$file"
+step='npm install --ignore-scripts into stand'
+(cd "$out/stand" && npm install --ignore-scripts --no-audit --no-fund "../$file") > "$out/install.log" 2>&1
+step='send discovery and events requests to the installed command'
 meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"check","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}'
 printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{$meta}}" \
   "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"events/list\",\"params\":{$meta}}" \
   | (cat; sleep 1) | "$out/stand/node_modules/.bin/sentinel-mcp" > "$out/protocol.jsonl" 2> "$out/diagnostics.jsonl"
-echo "exit $?" && cat "$out/protocol.jsonl" "$out/diagnostics.jsonl"
 ```
 
 A check of a changed behaviour is a small script in `.local/qa/<id>/` that starts the installed command through `@modelcontextprotocol/client`. It is not committed: what has to stay checked becomes a test.
@@ -111,20 +130,28 @@ GitHub itself refuses a merge without a green `required` or with an outdated bra
 
 ## Clean up
 
-After the merge and the comparison above. Only what this Task created, proven by its record, a job ID or a path with `<id>`, and only while it still stands where the Task left it. Everything else stays: files of another Task, shared caches, and whatever is dirty, unmerged, paused or of unknown origin. A command that refuses leaves a remainder for the receipt; it is not repeated with force.
+Follow [Run resources and cleanup](../../../AGENTS.md#run-resources-and-cleanup) after each check. Do the final Task cleanup only after the merge and the comparison above. Verify ownership against the Task record, job ID or recorded path; a name alone is not proof.
 
-1. **Evidence:** the record on `main` and the pull request hold the results of the required and functional checks, failed runs included. `git worktree remove` deletes ignored files such as `.local/` without a warning, so the block below first copies the logs to `.local/qa/<id>/` of the main copy.
-2. **Processes:** the Session stops its own jobs by their job IDs and confirms that they ended.
-3. **Files:** leave the worktree with the DSH tool `exit_worktree`. Remove the worktrees and local branches of the tickets with `git worktree remove` and `git branch -d`.
+1. **Evidence:** the record on `main` and the pull request hold sanitized results of the required and functional checks, failed runs included. Before removal, copy the required sanitized receipts, commands, exit statuses, logs and artifacts to `.local/qa/<id>/` of the main copy, keeping separate directories by worktree label and attempt. Do not overwrite earlier evidence. Verify the copies by hash. Keep any retained worktree or files that cannot be safely removed. `git worktree remove` can delete ignored files such as `.local/` without warning; inspect them in each worktree, including ticket worktrees, before proceeding.
+2. **Processes:** verify that your own jobs have ended and their listeners have been released. Identify jobs by their recorded IDs.
+3. **Files:** leave the worktree with the DSH tool `exit_worktree`. Use `git worktree remove` and `git branch -d` for each verified owned, clean and merged ticket worktree and its local branch, without force. Apply the same evidence and ownership checks to the Task worktree.
 4. **Receipt**, in the report to the owner: what was stopped and removed, and every remainder with its path and reason.
 
-Then from the main copy:
+Delete a remote Task branch only if the approved deletion mechanism checks the exact merged head atomically, without force-pushing. Otherwise retain it and report why.
+
+Only after those checks, from the main copy, set `worktree` to the verified absolute path of this Task's worktree:
 
 ```sh
-test "$(git ls-remote --heads origin "refs/heads/task-$id" | cut -f1)" = "$head" && git push origin --delete "task-$id" # only the merged head
-test -z "$(git status --porcelain)" && test "$(git branch --show-current)" = main && git merge --ff-only origin/main
-worktree=$(git worktree list --porcelain | sed -n "s#^worktree \(.*/task-$id\)\$#\1#p")
-test -n "$worktree" && git -C "$worktree" status --short # expected: empty
-test -n "$worktree" && mkdir -p ".local/qa/$id" && find "$worktree/.local/qa/$id" -maxdepth 1 -type f ! -name '*.tgz' -exec cp -p {} ".local/qa/$id/" \; \
-  && git worktree remove "$worktree" && git branch -d "task-$id"
+set -e
+status=$(git status --porcelain)
+test -z "$status"
+test "$(git branch --show-current)" = main
+git merge --ff-only origin/main
+test "$(git -C "${worktree:?}" rev-parse --show-toplevel)" = "$worktree"
+test "$(git -C "$worktree" branch --show-current)" = "task-$id"
+status=$(git -C "$worktree" status --porcelain)
+test -z "$status"
+git merge-base --is-ancestor "task-$id" origin/main
+git worktree remove "$worktree"
+git branch -d "task-$id"
 ```
