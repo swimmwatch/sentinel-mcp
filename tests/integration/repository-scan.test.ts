@@ -46,6 +46,9 @@ function fixture(scanner: string) {
     npm_config_cache: join(root, 'npm-cache'),
     npm_config_userconfig: join(root, 'npm-user.conf'),
     npm_config_globalconfig: join(root, 'npm-global.conf'),
+    // Keep npm's own update notices out of the scan command's diagnostic stream in CI.
+    npm_config_offline: 'true',
+    npm_config_update_notifier: 'false',
     TMPDIR: tmp,
     [skipUpdate]: 'true',
   };
