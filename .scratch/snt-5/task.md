@@ -76,6 +76,11 @@
 - After the documentation correction, `npm run check` passed 183 unit/integration and 8 offline distribution tests. `npm run security` passed with no advisories, 213 registry signatures and 95 attestations verified. `npm run lint:workflows` passed actionlint and zizmor with no findings. The diff and Conventional Commit checks passed. This final commit changes only this record; run the diff and commit-message checks again on it. Keep later pull-request CI results in the pull request.
 - The reviewed scanner, workflow, runtime and tests are unchanged from `675596a91fc55af4273cd4118c60d2a669ed61aa`. The earlier pinned scanner and synthetic results, CI-mode coverage, and the two independent reviews and rechecks above still apply: zero open critical or major findings and two listed minor findings. The change is repository CI and tooling only. The offline installed-package suite was rerun with the required checks; a separate product run is not applicable. A closing pull request is prepared for verification, not merge or deployment in this step.
 
+## Hosted npm fixture correction
+
+- `032c3c44e3785bd38d4973dd2fe65df69cef9241` keeps the nested npm process in the scanner test fixture offline and disables npm's own update notifier. The stdout/stderr assertions and the product scanner, workflow and runtime are unchanged. The two existing reviewers checked the exact fixture diff and found no new issues.
+- After the fixture correction, the 30 focused tests, `npm run check` and `CI=true npm run check:ci` passed. Both full checks ran 183 unit/integration and 8 offline distribution tests. CI-mode coverage remained 90.09% statements, 83.82% branches, 97.26% functions and 95.04% lines. `npm run security`, `npm run lint:workflows`, diff and Conventional Commit checks passed. The pinned real scanner examples remain valid because only the synthetic npm fixture changed. Remote CI is recorded in the pull request.
+
 ## Comments
 
 - 2027-01-01T20:40:30Z (23:40:30 MSK): Owner: «Выполни все Задачи проекта sentinel-mcp … Начни с SNT-5 … Режим для всех Задач автоматический».
