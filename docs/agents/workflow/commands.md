@@ -1,4 +1,4 @@
-<!-- setup-project-workflow 1.2.0 · project: written at the setup, yours to change -->
+<!-- setup-project-workflow 1.3.0 · project: written at the setup, yours to change -->
 
 # Commands
 
@@ -29,14 +29,18 @@ done
 
 ## Claim
 
-From the main copy:
+The Session runs this from the clean main copy before entering the worktree:
 
 ```sh
-git fetch origin && git show origin/main:WORKFLOW.md | cmp - WORKFLOW.md # a difference: git merge --ff-only origin/main first
-git ls-remote --exit-code --heads origin "task-$id"                      # exit 2: free
+set -e
+status=$(git status --porcelain)
+test "$(git branch --show-current)" = main
+test -z "$status"
+git fetch origin && git merge --ff-only origin/main &&
+  git ls-remote --exit-code --heads origin "task-$id" # exit 2: free
 ```
 
-Enter the worktree with the DSH tool `enter_worktree`: `name` is `task-<id>`, `from` is `origin/main`. It lies under `.agents/worktrees/` of the main copy, which Git ignores. Then in the worktree:
+If the fetch or fast-forward fails, stop before checking the claim. If the branch is free, enter the worktree with the DSH tool `enter_worktree`: `name` is `task-<id>`, `from` is `origin/main`. Load the rules from that worktree. It lies under `.agents/worktrees/` of the main copy, which Git ignores. Then in the worktree:
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -46,7 +50,7 @@ git add ".scratch/$id/task.md" && git commit -m "docs: claim SNT-$n"
 git push --porcelain -u origin "task-$id" # the claim holds only on [new branch]
 ```
 
-Count the active runs again. Over `max_active_tasks` a run gives up its own claim when its branch name sorts last, `git push origin --delete task-<id>`, and touches no other branch.
+Count the active runs again. Over `max_active_tasks` the run whose branch name sorts last cancels its own claim in its record and pushes that record without force. It touches no other branch.
 
 ## Checks
 
@@ -122,11 +126,17 @@ Every push starts a new run and cancels the running one.
 `base` is the main branch commit merged last into the Task branch, `head` the pushed commit of the Task branch.
 
 ```sh
+set -e
 git fetch origin && test "$(git rev-parse origin/main)" = "$base" && gh pr merge "$pr" --repo "$repo" --merge --match-head-commit "$head"
+```
+
+After a successful merge:
+
+```sh
 git fetch origin && git diff --quiet "$head" origin/main # the main branch has the tree of head
 ```
 
-GitHub itself refuses a merge without a green `required` or with an outdated branch. The comparison after the merge always runs. A difference means that another change landed in between: run the required checks on the main branch in a detached worktree and record them. A failure goes to the owner; nothing is reverted without him.
+GitHub itself refuses a merge without a green `required` or with an outdated branch. The comparison after a successful merge always runs. A difference means that another change landed in between: run the required checks on the main branch in a detached worktree and record them. Diagnose a technical failure and repair it in a corrective pull request for this Task. Nothing is reverted without the owner.
 
 ## Clean up
 
