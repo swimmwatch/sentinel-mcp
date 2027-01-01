@@ -1,6 +1,6 @@
-# 04: Prove containment during VPN failure
+# 04: Verify Sentinel's guarded configuration
 
-**What to build:** A verifier can repeat local outage checks against the guarded setup and tell the difference between contained traffic, a leak, and a case the fixture could not measure.
+**What to build:** A verifier can repeat Sentinel-owned checks for the declared isolation boundary and guarded start, stop and replacement, while distinguishing verified integration from untested runtime VPN behavior.
 
 **Group:** 3
 **Blocked by:** [03, guarded core](03-guarded-core-start.md).
@@ -8,18 +8,17 @@
 
 ## Inputs and test seam
 
-- [Spec: expected outcomes and evidence](../spec.md#L48-L54), [exclusions and live limits](../spec.md#L56-L64).
-- [Prepare: agreed evidence method](../task.md#L35-L40), [safe run and cleanup rules](../../../AGENTS.md#L49-L54).
-- Reuse 02's independently validated outside observer and inside success control and run the test-only probe with 03's effective core identity and restrictions. Exercise only Task-owned synthetic components; do not probe any real host or neighboring services. Report a failed policy observation to the Task coordinator for correction in 03's file scope; do not weaken the assertion or patch that configuration from this ticket.
+- [Spec: expected outcomes and evidence](../spec.md#expected-outcomes-and-actual-status), [exclusions and live limits](../spec.md#out-of-scope).
+- [Corrected verification scope](../task.md#prepare-verification-scope-after-owner-correction), [resolved image evidence](01-pinned-stdio-image.md#group-1-review-correction-receipt), [02 checklist](02-synthetic-stand-controls.md), and [required repository checks](../../../WORKFLOW.md#required-checks).
+- Reuse the resolved Sentinel configuration and existing no-network stdio/lifecycle boundary. Report a configuration defect to the Task coordinator for correction in 03's file scope; do not weaken the invariant or modify the product configuration here. Do not run a VPN, substitute the old fixture, or perform a network probe.
 
 ## Expected file changes and ownership
 
-- Own the repeatable case procedure `tests/fixtures/snt-11/outages.md` and this ticket's sanitized evidence. Keep per-run output in the local QA area. Read but do not modify product Compose/policy, the original stand fixture, image inputs, the ordinary test suite, or the operator guide.
+- Own the bounded check procedure `tests/fixtures/snt-11/guarded-config-check.md` and this ticket's sanitized evidence. Keep per-run output in local QA. Read but do not modify product Compose/policy, the historical stand fixture, image inputs, the ordinary test suite, or the operator guide.
 
 ## Done when
 
-- [ ] On the guarded setup, reproduce the healthy request and DNS success through the synthetic tunnel and validate the outside observer with independent control traffic before treating silence as evidence.
-- [ ] Test peer loss, tunnel-route loss, and VPN-network loss separately. In each case fresh probes to the tunnel-only destination and resolver fail; valid outside observations show no direct app traffic for IPv4 or IPv6, including UDP and TCP DNS. The intended encrypted transport to the peer is the only permitted outside traffic from the VPN namespace. Restore or restart into the healthy control after each case.
-- [ ] Separately verify that direct core-equivalent traffic to the synthetic peer cannot use the encrypted transport exception. Observe startup before readiness and replacement: dependents stop before replacement and resume after the guard is active, with no direct app traffic during either transition.
-- [ ] Record expected/actual, exit status, and inside and outside observations for each case in sanitized form. An unsupported family, missing probe, failed observer control, or other evidence gap leaves the case unverified; a detected leak fails the check. Neither is a pass.
-- [ ] Confirm shutdown and remove only verified disposable resources owned by the run, preserving sanitized evidence. Do not use this proof to claim live VPN or deployment acceptance.
+- [ ] Check the resolved Sentinel configuration against 02: pinned image, runtime restrictions and limits, no published ports, only the VPN namespace attachment, no direct fallback and only the intended VPN peer exception. Review IPv4, IPv6 and DNS as policy declarations, not observed traffic.
+- [ ] Check the missing/unready guard behavior and normal stop/replacement ordering through Sentinel's own declarations and the existing no-network process seam where applicable. Record what was actually observed; an unexercised transition is not a pass.
+- [ ] Record expected/actual, revision and exit status for the Sentinel checks, and run and record the required local repository checks. Keep the standard required CI gate for the later PR; do not claim a CI pass before it runs or open a PR in this ticket.
+- [ ] Preserve or remove only resources owned by any authorized no-network check, with sanitized evidence. Record real/live VPN, peer/route/network faults, and third-party VPN certification as not run; none is a Sentinel integration test result.

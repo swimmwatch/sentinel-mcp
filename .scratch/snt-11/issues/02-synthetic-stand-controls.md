@@ -1,35 +1,35 @@
-# 02: Validate the synthetic stand and its observers
+# 02: Define Sentinel configuration conformance
 
-**What to build:** A verifier can demonstrate that an isolated fixture carries healthy synthetic request and DNS traffic through its tunnel and detects separate control traffic outside it. This proves that later silence is observable, without relying on or making claims about the production core or policy.
+**What to build:** A verifier can use a documented checklist to tell whether Sentinel's own configuration and lifecycle follow the approved defensive layout, and which claims cannot be made from that evidence.
 
 **Group:** 1
-**Blocked by:** None (can start immediately).
+**Blocked by:** No ticket blockers; review the corrected record before starting.
 **Status:** ready-for-agent
 
-**Verification:** unverified in Compose and on the synthetic tunnel-side path. Loopback and static checks passed; this ticket remains open pending the owner's suitable local stand and the approved isolated tunnel-side path.
+**Verification:** revised checklist pending. Earlier model and loopback checks passed only at their original boundary. The separate VPN stand and its runtime evidence are no longer required and were not run.
 
 ## Inputs and test seam
 
-- [Spec: roles and inputs](../spec.md#L9-L13), [synthetic local boundary and evidence](../spec.md#L41-L54), [agreed Prepare method](../task.md#L35-L40).
-- [Project resource and cleanup rules](../../../AGENTS.md#L49-L54), [test guide on deterministic fixtures](../../../tests/README.md#L25-L32).
-- Use only the agreed test-only request/DNS probe and inside/outside observations on Task-owned synthetic components. Fixture controls can run independently of the core image. Tickets 03 and 04 run the probe with the core's effective network identity and restrictions.
+- [Authorized pattern comparison](../task.md#reference-comparison), [corrected verification scope](../task.md#prepare-verification-scope-after-owner-correction), and [specification checks](../spec.md#testing-decisions).
+- [Sentinel installation design](../../../docs/technical-design.md#L318-L327) and [resolved image receipt](01-pinned-stdio-image.md#group-1-review-correction-receipt).
+- This ticket checks the conformance plan against those inputs before 03. It is not a new network evidence seam or a runtime check. The model from the original version of this ticket is historical, not used by 03 or 04.
 
 ## Expected file changes and ownership
 
-- Write the fixture definition `tests/fixtures/snt-11/stand/compose.yaml`, its local control and cleanup instructions `tests/fixtures/snt-11/stand/README.md`, and only necessary synthetic inputs under that same reserved stand directory. Record check evidence in this ticket and the local QA area. No application image, product Compose, policy, outage procedure, or ordinary test-suite changes.
+- Own only the checklist and evidence in this ticket. Do not edit or run the historical fixture, alter the image, add configuration or tests, or read private installation data.
 
 ## Done when
 
-- [ ] The fixture uses only its own disposable synthetic peer, resolver, destination, and observations; it needs no real credentials, external targets, published ports, shared configuration changes, or extra rights.
-- [ ] A healthy fixture request and name lookup succeed and are observed on the tunnel side.
-- [ ] Independent synthetic control traffic makes the outside observer register a direct path; record which of IPv4, IPv6, UDP DNS, and TCP DNS the fixture and observer can exercise. Unexercisable coverage is explicitly unverified.
-- [ ] The control run records sanitized expected/actual results, exit status, and separate inside/outside observations; verify shutdown and remove only the fixture's resources. If it cannot run within existing rights, ask for a suitable isolated environment and leave its proof pending.
+- [ ] Map the generalized VPN-owned namespace and least-privilege application layout to the approved Sentinel design, without copying private code or installation details. Identify any material mismatch that needs an owner decision rather than choosing a new mechanism.
+- [ ] List observable checks for 03–04: the approved image, runtime restrictions and limits, only the approved attachment, no published ports or direct network fallback, guard-before-start, reverse stop and guarded replacement. Include the IPv4, IPv6 and DNS declarations and the VPN-only peer exception; do not propose traffic probes.
+- [ ] Separate resolved-configuration checks, existing no-network stdio/lifecycle observations and required repository/CI results. Specify how to record expected versus actual and distinguish a declaration from a runtime observation.
+- [ ] Preserve the earlier model results and explicitly mark the removed VPN-stand certification, tunnel and fault observations as not run. No stand, credentials, or VPN appliance proof is required for this checklist.
 
-## Implementation evidence
+## Historical implementation evidence before the owner correction
 
 - The [stand](../../../tests/fixtures/snt-11/stand/README.md) defines separate inside and outside model controls. The `peer` co-locates the fixed request destination and synthetic resolver. The outside observer has its own directly addressed control and records arrivals independently of the sender. These are synthetic endpoints, not a tunnel, packet capture, or observation of the core or its policy.
 - Docker and Compose answered read-only capability queries (`0`). The exact approved Node 24 digest reference failed local `docker image inspect` (`1`). A cached build does not prove a runnable image is present by digest. No separate stand with verified isolation was available. No image was pulled or built, no Docker resources were created, and no host, daemon, or shared network configuration was changed.
-- Continue when an owner-supplied suitable local Compose stand can provide disposable, run-scoped dual-stack internal bridges in isolated gateway mode, with the approved Node base image already runnable by digest. That would qualify the synthetic observation controls only. Demonstrating a working tunnel-side path still requires an approved isolated path that carries the synthetic traffic; do not lower that check to this model, a loopback result, or stdio.
+- The pre-correction continuation proposed an owner-supplied isolated stand with the exact Node digest and an approved synthetic tunnel-side path. The owner rejected that separate certification step. Neither was run or credited; the image availability gap for the old fixture no longer blocks SNT-11.
 
 | Check | Expected | Actual and exit |
 | --- | --- | --- |
@@ -41,12 +41,12 @@
 | Repository checks | Project checks exit `0` | Offline locked tools installed (`0`); `npm run check` exited `0` (152 unit/integration and 8 distribution tests). A focused lint run initially failed (`1`); the full rerun passed. |
 | Cleanup and evidence | Stop the owned listeners, release their resources, and retain sanitized receipts | Loopback checks used ephemeral listeners; their tests aborted the listeners and the process exited. No Docker resources, host publications, or background listeners were created by the stand. Local evidence remains under `.local/qa/snt-11/02/`. |
 
-## Ticket self-check
+## Historical ticket self-check
 
 | Rule | Code or procedure | Test or limit |
 | --- | --- | --- |
 | Keep the product, its policy, images, and ordinary suites out of this ticket (Spec roles and Testing Decisions; Done) | [Fixture scope](../../../tests/fixtures/snt-11/stand/README.md); no product code or suite configuration changes | Reviewed scoped diff; `npm run check` exited `0`. No image or runtime policy claim. |
-| Owner provides a suitable local environment when existing authorized access is insufficient (Spec roles; Prepare; Done) | [Start preconditions](../../../tests/fixtures/snt-11/stand/README.md#start-only-in-an-authorized-local-stand) and Compose `pull_policy: never` | Exact local image check exited `1`; no provisioning, installation, new rights, or fallback mechanism. Runtime still pending. |
+| The former scope called for an owner-supplied suitable local environment when existing access was insufficient | [Start preconditions](../../../tests/fixtures/snt-11/stand/README.md#start-only-in-an-authorized-local-stand) and Compose `pull_policy: never` | Exact local image check exited `1`; no provisioning, installation, new rights, or fallback mechanism. The runtime check was not run and is no longer required. |
 | Operate only disposable owned synthetic resources, with no external target, credential, port publication, or shared configuration change (Spec inputs; resource rules; Done) | [Compose definition](../../../tests/fixtures/snt-11/stand/compose.yaml) and [fixture preflight](../../../tests/fixtures/snt-11/stand/README.md#start-only-in-an-authorized-local-stand) | Offline resolved model assertions passed; effective isolated-bridge behavior and ownership not exercised. |
 | Use the agreed request and DNS seam, without a production listener, proxy, or arbitrary target (Spec Testing Decisions; Prepare) | [Control implementation](../../../tests/fixtures/snt-11/stand/control.mjs): fixed request, resolver question, reply and service aliases | Wire tests exercise the public socket seam, not internal buffers; standard Node DNS client independently checks the synthetic A answer. |
 | Healthy request and DNS arrive on the inside side; outside traffic is an independent direct control (Spec healthy and observation controls; Prepare; Done) | [Side roles and observer procedure](../../../tests/fixtures/snt-11/stand/README.md#observe-and-classify) | Inside/outside receiver streams separated on loopback with accepted and wrong-side cases. The actual separate bridges and healthy tunnel behavior are unverified. |
@@ -58,7 +58,7 @@
 
 ## Group 1 review correction receipt
 
-Tested staged product tree `9a6e4cb56d0302745bf7b26f60eefe92eb14a986` on integration base `9bf00e1c19972fb01c90e4e64087249782a85956`. Compose runtime and healthy tunnel observations remain **unverified**. No stand container, bridge or tunnel was created or run. The owner-supplied suitable local stand and approved isolated tunnel-side path remain prerequisites for the outstanding proof; the loopback result does not qualify either.
+Tested staged product tree `9a6e4cb56d0302745bf7b26f60eefe92eb14a986` on integration base `9bf00e1c19972fb01c90e4e64087249782a85956`. Compose runtime and healthy tunnel observations were **not run**. No stand container, bridge or tunnel was created or run. This historical receipt is not a pass for those checks or for revised Sentinel configuration conformance.
 
 | Rule | Code or procedure | Test or limit |
 | --- | --- | --- |
