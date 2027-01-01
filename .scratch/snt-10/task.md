@@ -1,6 +1,6 @@
 # SNT-10: Owner-only HTTP access to Sentinel MCP
 
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 **Card:** [SNT-10](https://github.com/swimmwatch/sentinel-mcp/issues/10)
 **Blocked by:** none
@@ -82,3 +82,12 @@ Built, packed and installed `sentinel-mcp` `0.0.0` offline using the [installed 
 Earlier attempts failed in the local harness: replies to concurrent RPCs were incorrectly assumed to be ordered, and the runner selected source-only development imports in an installed package. The harness was corrected to compare replies by ID and use Node's compiled runtime resolution; the archive digest stayed unchanged through the passing rerun. No product file or dependency changed. All child exits, fixture shutdown and owned port reuse were verified. The disposable consumer, package cache, temporary directory and build output were removed. The exact archive and sanitized receipts and scripts were preserved outside the Task worktree with verified SHA-256 sums; no token, key content or private installation value was retained.
 
 **Limits:** No live Dot, real sign-in, external target, deployment, watcher execution, macOS or Windows testing. The deadline result is controlled-clock evidence, not a measured operating-system guarantee for every fault. The check did not force a stuck SDK close or send a second request over an already-open connection after stop. Earlier recorded review Minors are unchanged. This check is not PR CI or a merge decision.
+
+## Pull request preparation
+
+The status in this record takes effect only on `main`; this step prepares the change request and does not merge or deploy. The checked base remains `8c85033924ce5923e2a37439d02c478fdf17680d` and the candidate containing the separate functional receipt is `b2474ff25f2ad5ca0bae577c7832cfe2e4f0b98f`. The product tree is unchanged from `42066dd1709f43c8343845320bb7ea46c05d2ee7`. Only this record changes before opening the pull request; Git whitespace and commit checks apply without repeating the unchanged product checks.
+
+- All five tickets are resolved on the Task branch. The final integrated offline gate passed with 243 unit/integration and 11 distribution cases; the separate installed-package check passed 66/66 on Linux x64. The approved dependency supply-chain and workflow checks passed on the unchanged lock and workflow files. Hosted CI results belong in the pull request after the checks run.
+- The two fresh whole-task reviews and their readbacks have no remaining Critical or Major findings. The diagnostic catalog and duplicate test setup remain recorded as Minor findings; the limits of the installed-package check above still apply.
+- Read-only reconciliation covered every other eligible open card (47/47), without an unchecked item, drift, or requested correction. The per-card evidence was retained locally; no card was changed by reconciliation.
+- The public issue description and draft pull request text were checked for unnecessary personal or private installation details and sensitive values. No redaction of the public issue was needed.
