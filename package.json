@@ -29,6 +29,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "npm run lint -- --fix",
     "lint:workflows": "node scripts/ci/check-workflows.ts",
+    "scan:repository": "node scripts/ci/scan-repository.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
