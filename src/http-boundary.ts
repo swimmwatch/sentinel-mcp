@@ -1,6 +1,7 @@
 import type { RequestListener } from 'node:http';
 import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
 import type { HttpConfiguration } from '#src/configuration';
+import type { HttpMcpDispatch } from '#src/http-mcp';
 
 function allowsOrigin(origins: readonly string[] | undefined, allowedOrigins: readonly string[]): boolean {
   if (origins === undefined) return true;
@@ -9,8 +10,12 @@ function allowsOrigin(origins: readonly string[] | undefined, allowedOrigins: re
   return origins.length === 1 && allowed;
 }
 
-/** Prepare discovery and the closed MCP route for the configured listener. */
-export function createHttpBoundary(configuration: HttpConfiguration): RequestListener {
+/** Serve metadata and route MCP only after the configured header checks. */
+export function createHttpBoundary(
+  configuration: HttpConfiguration,
+  dispatch: HttpMcpDispatch,
+  isReady: () => boolean,
+): RequestListener {
   const { allowedHosts, allowedOrigins, issuer, resource, scope } = configuration;
   const resourceUrl = new URL(resource);
   const metadataUrl = getOAuthProtectedResourceMetadataUrl(resourceUrl);
@@ -43,8 +48,8 @@ export function createHttpBoundary(configuration: HttpConfiguration): RequestLis
       return;
     }
     if (path === resourceUrl.pathname) {
-      // shortcut: always refuse MCP until ticket 03 wires the owner gate.
-      response.writeHead(401, { 'www-authenticate': challenge }).end();
+      if (isReady()) void dispatch(request, response, challenge);
+      else response.writeHead(503, { connection: 'close' }).end();
       return;
     }
     response.writeHead(404).end();

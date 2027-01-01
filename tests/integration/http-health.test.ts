@@ -152,14 +152,14 @@ async function verifyRestart(ports: Ports): Promise<void> {
   await probeFreePorts(ports);
 }
 
-test('explicit HTTP is live but not ready and offers no MCP dispatch', async () => {
+test('explicit HTTP is live and ready on its separate loopback health listener', async () => {
   const ports = await probeFreePorts();
   const command = start(['--http'], configuration(ports));
   await command.running();
   verifyBoundLoopback(ports);
 
   expect(await send(ports.health, '/healthz')).toEqual({ status: 200, body: 'ok\n' });
-  expect(await send(ports.health, '/readyz')).toEqual({ status: 503, body: 'not ready\n' });
+  expect(await send(ports.health, '/readyz')).toEqual({ status: 200, body: 'ready\n' });
   expect(await send(ports.health, '/healthz', 'POST')).toEqual({ status: 404, body: '' });
   expect(await send(ports.health, '/mcp', 'POST')).toEqual({ status: 404, body: '' });
   expect(await send(ports.mcp, '/healthz')).toEqual({ status: 404, body: '' });

@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { HttpConfiguration } from '#src/configuration';
 import { createHttpBoundary } from '#src/http-boundary';
+import { createHttpMcp } from '#src/http-mcp';
 import type { Log } from '#src/logger';
 import { CleanupError, type Release, withResources } from '#src/resources';
 
@@ -83,36 +84,49 @@ const notFound: RequestListener = (_request, response) => {
   response.writeHead(404).end();
 };
 
-const health: RequestListener = (request, response) => {
-  if (request.method === 'GET') {
-    if (request.url === '/healthz') {
-      response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('ok\n');
-      return;
+function createHealth(isReady: () => boolean): RequestListener {
+  return (request, response) => {
+    if (request.method === 'GET') {
+      if (request.url === '/healthz') {
+        response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('ok\n');
+        return;
+      }
+      if (request.url === '/readyz') {
+        const ready = isReady();
+        response.writeHead(ready ? 200 : 503, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end(ready ? 'ready\n' : 'not ready\n');
+        return;
+      }
     }
-    if (request.url === '/readyz') {
-      // shortcut: no request is admitted until the protected MCP route is added.
-      response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' }).end('not ready\n');
-      return;
-    }
-  }
-  notFound(request, response);
-};
+    notFound(request, response);
+  };
+}
 
 /** Host both loopback listeners in a single resource scope. */
 export async function serveHttp({ configuration, log, signal }: HttpOptions): Promise<void> {
   const startedAt = performance.now();
   const stop = Promise.withResolvers<void>();
   const onStop = () => stop.resolve();
+  let bound = false;
+  const isReady = () => bound && !signal.aborted;
   signal.addEventListener('abort', onStop, { once: true });
 
   try {
     await withResources(signal, cleanupTimeoutMs, async ({ acquire }) => {
+      let dispatch: ReturnType<typeof createHttpMcp>['dispatch'] | undefined;
+      await acquire(() => {
+        const mcp = createHttpMcp(configuration, log);
+        dispatch = mcp.dispatch;
+        return mcp.close;
+      });
+      if (!dispatch) throw new Error('HTTP dispatcher was not acquired');
+      const boundary = createHttpBoundary(configuration, dispatch, isReady);
       await acquire((startup) => {
-        const boundary = createHttpBoundary(configuration);
         return bind(configuration.mcpPort, boundary, startup, boundary);
       });
-      await acquire((startup) => bind(configuration.healthPort, health, startup));
+      await acquire((startup) => bind(configuration.healthPort, createHealth(isReady), startup));
       signal.throwIfAborted();
+      bound = true;
       log('info', component, 'server.started');
       await stop.promise;
       log('info', component, 'server.stopping', { reason: 'stop_requested' });

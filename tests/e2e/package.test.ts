@@ -1,10 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import process from 'node:process';
+import { createInterface } from 'node:readline';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
+import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { installPackedPackage } from '@tests/helpers/installed-package.js';
 import { initializeRequest } from '@tests/helpers/protocol.js';
 import { createWorkspace } from '@tests/helpers/workspace.js';
@@ -88,6 +90,56 @@ test('an MCP client connects, reads the identity and disconnects', async () => {
 
   expect(client.getServerVersion()).toMatchObject({ name: manifest.name, version: manifest.version });
   await client.ping();
+});
+
+test('a configured owner discovers the offline-installed HTTP package on the modern revision', async () => {
+  const { env, ports, sign } = await startProvider();
+  const child = spawn(process.execPath, [installed.entry, '--http'], { cwd: installed.consumer, env });
+  const closed = once(child, 'close');
+  const stdout = text(child.stdout);
+  const stderr = text(child.stderr);
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+    await httpPorts(ports.mcp, ports.health);
+  });
+  const lines = createInterface({ input: child.stderr });
+  const watchdog = AbortSignal.timeout(processTimeoutMs);
+  try {
+    const firstLine = once(lines, 'line', { signal: watchdog }).then(([line]: unknown[]) => line);
+    const startup = await Promise.race([firstLine, closed.then(() => undefined)]);
+    expect(typeof startup === 'string' && startup.includes('"event":"server.started"')).toBe(true);
+  } finally {
+    lines.close();
+  }
+
+  expect((await exchange(ports.health, { path: '/readyz' })).status).toBe(200);
+  const token = await sign();
+  const response = await discover(ports.mcp, token);
+  expect(response.status).toBe(200);
+  expect(response.body.includes(token)).toBe(false);
+  expect(response.headers['mcp-session-id'] === undefined).toBe(true);
+  expect(readJsonRpc(response.body)).toMatchObject({
+    jsonrpc: '2.0',
+    id: 0,
+    result: {
+      supportedVersions: ['2026-07-28'],
+      _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version } },
+    },
+  });
+
+  child.kill('SIGTERM');
+  const exit: unknown[] = await Promise.race([closed, once(child, 'close', { signal: watchdog })]);
+  const [code, signal] = exit;
+  // Windows terminates the child instead of delivering SIGTERM.
+  expect(process.platform === 'win32' || (code === 0 && signal === null)).toBe(true);
+  expect((await stdout) === '').toBe(true);
+  const diagnostics = await stderr;
+  expect(
+    [token, env.SENTINEL_MCP_HTTP_OWNER_SUBJECT, env.SENTINEL_MCP_HTTP_JWKS_URL].some((value) =>
+      diagnostics.includes(value),
+    ),
+  ).toBe(false);
 });
 
 test('the end of input alone stops the process and leaves only protocol messages on stdout', async () => {
