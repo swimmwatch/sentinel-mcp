@@ -44,9 +44,16 @@ function closePendingBind(server: Server): Promise<void> {
   });
 }
 
-async function bind(port: number, handle: RequestListener, signal: AbortSignal): Promise<Release> {
+async function bind(
+  port: number,
+  handle: RequestListener,
+  signal: AbortSignal,
+  handleContinue?: RequestListener,
+): Promise<Release> {
   signal.throwIfAborted();
   const server = createServer(handle);
+  // Node otherwise sends 100 Continue before calling the request listener.
+  if (handleContinue) server.on('checkContinue', handleContinue);
   let rollback: Promise<void> | undefined;
   const cancel = () => {
     rollback = closePendingBind(server);
@@ -100,7 +107,10 @@ export async function serveHttp({ configuration, log, signal }: HttpOptions): Pr
 
   try {
     await withResources(signal, cleanupTimeoutMs, async ({ acquire }) => {
-      await acquire((startup) => bind(configuration.mcpPort, createHttpBoundary(configuration), startup));
+      await acquire((startup) => {
+        const boundary = createHttpBoundary(configuration);
+        return bind(configuration.mcpPort, boundary, startup, boundary);
+      });
       await acquire((startup) => bind(configuration.healthPort, health, startup));
       signal.throwIfAborted();
       log('info', component, 'server.started');

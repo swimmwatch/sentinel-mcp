@@ -9,39 +9,33 @@ import { discoverRequest } from '@tests/helpers/protocol.js';
 
 const loopback = '127.0.0.1';
 const requestTimeoutMs = 3000;
+const portReservationTimeoutMs = 3000;
 const metadataPath = '/.well-known/oauth-protected-resource/mcp';
 const allowedOrigin = 'https://app.example.test';
 
-async function reservePort(port = 0) {
+async function withPort<T>(use: (port: number) => T | Promise<T>, port = 0): Promise<T> {
   const server = createServer();
-  await once(server.listen(port, loopback), 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
-  return {
-    port: address.port,
-    release: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((error) => {
-          if (error) reject(error);
-          else resolve();
-        });
-      }),
-  };
-}
-
-async function availablePorts() {
-  const mcp = await reservePort();
+  const signal = AbortSignal.timeout(portReservationTimeoutMs);
   try {
-    const health = await reservePort();
-    await health.release();
-    return { mcpPort: mcp.port, healthPort: health.port };
+    await once(server.listen(port, loopback), 'listening', { signal });
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+    return await use(address.port);
   } finally {
-    await mcp.release();
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        const notRunning = error && 'code' in error && error.code === 'ERR_SERVER_NOT_RUNNING';
+        if (error && !notRunning) reject(error);
+        else resolve();
+      });
+    });
   }
 }
 
 async function start() {
-  const { mcpPort, healthPort } = await availablePorts();
+  const { mcpPort, healthPort } = await withPort((mcpPort) =>
+    withPort((healthPort) => ({ mcpPort, healthPort })),
+  );
   const host = `localhost:${String(mcpPort)}`;
   const stdin = new PassThrough();
   const stdout = new PassThrough();
@@ -77,8 +71,9 @@ async function start() {
     stdout.end();
     stderr.end();
     const [protocol, diagnostics] = await output;
-    await (await reservePort(mcpPort)).release();
-    await (await reservePort(healthPort)).release();
+    const confirmPortReleased = () => undefined;
+    await withPort(confirmPortReleased, mcpPort);
+    await withPort(confirmPortReleased, healthPort);
     expect({ code, protocol }).toEqual({ code: 0, protocol: '' });
     expect(diagnostics).not.toContain('forwarded.example.test');
     expect(diagnostics).not.toContain('foreign.example.test');
@@ -98,9 +93,11 @@ function send(port: number, options: ExchangeOptions, payload?: { json: string; 
     body: string;
     contentType: string | undefined;
     challenge: string | undefined;
+    informational: readonly number[];
   }>((resolve, reject) => {
     const headers = { ...options.headers };
     if (payload) headers['content-length'] = String(Buffer.byteLength(payload.json));
+    const informational: number[] = [];
     const req = request(
       {
         host: loopback,
@@ -117,6 +114,7 @@ function send(port: number, options: ExchangeOptions, payload?: { json: string; 
               status: response.statusCode,
               contentType: response.headers['content-type'],
               challenge: response.headers['www-authenticate'],
+              informational,
               body,
             }),
           )
@@ -127,6 +125,7 @@ function send(port: number, options: ExchangeOptions, payload?: { json: string; 
       },
     );
     req.once('error', reject);
+    req.on('information', ({ statusCode }) => informational.push(statusCode));
     if (payload?.withhold) req.flushHeaders();
     else req.end(payload?.json);
   });
@@ -176,15 +175,11 @@ test('refuses token-free MCP discovery and advertises the same metadata URL', as
   );
   for (const response of [first, second]) {
     expect(response.status).toBe(401);
-    expect(response.challenge).toMatch(/^Bearer /u);
-    expect(response.challenge).toContain(
-      'resource_metadata="https://sentinel.example.test/.well-known/oauth-protected-resource/mcp"',
+    expect(response.challenge).toBe(
+      'Bearer resource_metadata="https://sentinel.example.test/.well-known/oauth-protected-resource/mcp"',
     );
-    const refusal: unknown = JSON.parse(response.body);
-    expect(refusal).toMatchObject({ error: 'invalid_token' });
-    expect(refusal).not.toHaveProperty('result');
+    expect(response.body).toBe('');
   }
-  expect(second.challenge).toBe(first.challenge);
 });
 
 test.each([
@@ -229,6 +224,25 @@ test.each([
     expect(metadata.body).not.toContain('foreign.example.test');
   },
 );
+
+test.each([
+  { name: 'foreign Host', status: 404, headers: { host: 'foreign.example.test' } },
+  { name: 'foreign Origin', status: 403, headers: { origin: 'https://foreign.example.test' } },
+  { name: 'allowed headers', status: 401, headers: { origin: allowedOrigin } },
+])('returns a final refusal without 100 Continue for $name', async ({ status, headers }) => {
+  const { host, mcpPort } = await start();
+  const response = await send(
+    mcpPort,
+    {
+      path: '/mcp',
+      method: 'POST',
+      headers: { host, expect: '100-continue', 'content-type': 'application/json', ...headers },
+    },
+    { json: JSON.stringify(discoverRequest), withhold: true },
+  );
+
+  expect(response).toMatchObject({ status, informational: [] });
+});
 
 test('does not expose provider metadata, sign-in or health on the MCP listener', async () => {
   const { host, mcpPort, healthPort } = await start();

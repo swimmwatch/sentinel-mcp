@@ -1,10 +1,5 @@
 import type { RequestListener } from 'node:http';
-import {
-  bearerAuthChallengeResponse,
-  getOAuthProtectedResourceMetadataUrl,
-  OAuthError,
-  OAuthErrorCode,
-} from '@modelcontextprotocol/server';
+import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
 import type { HttpConfiguration } from '#src/configuration';
 
 function allowsOrigin(origins: readonly string[] | undefined, allowedOrigins: readonly string[]): boolean {
@@ -21,19 +16,14 @@ export function createHttpBoundary(configuration: HttpConfiguration): RequestLis
   const metadataUrl = getOAuthProtectedResourceMetadataUrl(resourceUrl);
   const metadataPath = new URL(metadataUrl).pathname;
   // The SDK document builder requires provider endpoints that a resource server does not configure.
-  const requiredScopes = [scope];
   const metadata = JSON.stringify({
     resource,
     authorization_servers: [issuer],
-    scopes_supported: requiredScopes,
+    scopes_supported: [scope],
   });
-  const refusal = new OAuthError(OAuthErrorCode.InvalidToken, 'Bearer credentials required');
-  const challenge = bearerAuthChallengeResponse(refusal, {
-    requiredScopes,
-    resourceMetadataUrl: metadataUrl,
-  });
-  const challengeHeaders = Object.fromEntries(challenge.headers);
-  const challengeBody = JSON.stringify(refusal.toResponseObject());
+  // The SDK challenge helper always adds an OAuth error to its 401 response.
+  const quotedMetadataUrl = metadataUrl.replaceAll(/[\\"]/gu, String.raw`\$&`);
+  const challenge = `Bearer resource_metadata="${quotedMetadataUrl}"`;
 
   return (request, response) => {
     const { host: hosts, origin: origins } = request.headersDistinct;
@@ -54,7 +44,7 @@ export function createHttpBoundary(configuration: HttpConfiguration): RequestLis
     }
     if (path === resourceUrl.pathname) {
       // shortcut: always refuse MCP until ticket 03 wires the owner gate.
-      response.writeHead(challenge.status, challengeHeaders).end(challengeBody);
+      response.writeHead(401, { 'www-authenticate': challenge }).end();
       return;
     }
     response.writeHead(404).end();
