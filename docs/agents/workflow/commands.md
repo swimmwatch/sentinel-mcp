@@ -54,6 +54,15 @@ Two branches whose records name each other as `**Pair:**` count as one run and s
 
 Count the active runs again. Over `max_active_tasks` the run that sorts last cancels its own claim in its record and pushes that record without force, a pair both records with one atomic push. It touches no other branch.
 
+## Access
+
+What a Task needs from outside, such as the way to the VPS or a key, lies in `.local/access/` of the main copy `~/workspaces/sentinel-mcp`. Git ignores it, and the owner fills it.
+
+- After the claim, read the line of the Task in `README.md` there and run `~/workspaces/sentinel-mcp/.local/access/check.sh <id>`. Ask the owner at once for what is missing, with that line. Other parts of the Task go on.
+- Give a key to a program by its path or through standard input. Never open, print, quote or copy one, also not into a worktree, a command line, evidence or a report.
+- Addresses, accounts and numbers from this folder stay out of public texts too.
+- A key in the folder is no permission. Every [deployment](../../../WORKFLOW.md#deployment) still needs the owner's yes.
+
 ## Checks
 
 From the root of the Task worktree, in a fresh Bash invocation. Keep each attempt in a new directory and record commands and their exit statuses, including failures, before continuing. If you cannot create the evidence directory, stop and record the failure in the run record.
