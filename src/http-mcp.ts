@@ -14,6 +14,7 @@ import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import type { HttpConfiguration } from '#src/configuration';
 import type { Log } from '#src/logger';
 import { metadata } from '#src/metadata';
+import type { Release } from '#src/resources';
 
 const maxRequestBodySize = 1024 * 1024;
 const protocolVersion = '2026-07-28';
@@ -84,15 +85,45 @@ function refuseBearer(
   response.writeHead(status, { 'www-authenticate': challengeValue, connection: 'close' }).end();
 }
 
-function prepareBody(request: IncomingMessage, response: ServerResponse): boolean {
+function readBearer(values: readonly string[] | undefined): string | undefined {
+  if (values?.length !== 1) return undefined;
+  const [value] = values;
+  if (value === undefined) return undefined;
+  const [field, scheme, token] = /^([A-Za-z]+) +([\w.~+/-]+=*)$/u.exec(value) ?? [];
+  return field === value && scheme?.toLowerCase() === 'bearer' ? token : undefined;
+}
+
+function refuseOversizedBody(response: ServerResponse): void {
+  response.writeHead(413, { 'content-type': 'application/json', connection: 'close' }).end(oversizedRequest);
+}
+
+async function exceedsBodyLimit(request: IncomingMessage): Promise<boolean> {
+  let bytes = 0;
+  // IncomingMessage yields Buffers when no text encoding is set.
+  const chunks = request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
+  for await (const chunk of chunks) {
+    bytes += chunk.byteLength;
+    if (bytes > maxRequestBodySize) return true;
+  }
+  return false;
+}
+
+async function prepareBody(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
   const declaredSize = Number(request.headers['content-length'] ?? 0);
   if (declaredSize > maxRequestBodySize) {
-    response
-      .writeHead(413, { 'content-type': 'application/json', connection: 'close' })
-      .end(oversizedRequest);
+    refuseOversizedBody(response);
     return false;
   }
   if (request.headers.expect?.toLowerCase() === '100-continue') response.writeContinue();
+  // The adapter ignores GET and HEAD bodies. Bound them without passing them to MCP.
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const oversized = await exceedsBodyLimit(request);
+    if (response.destroyed) return false;
+    if (oversized) {
+      refuseOversizedBody(response);
+      return false;
+    }
+  }
   return true;
 }
 
@@ -161,9 +192,8 @@ export function createHttpMcp(
   const dispatch: HttpMcpDispatch = async (request, response, challenge) => {
     try {
       const { authorization } = request.headersDistinct;
-      const value =
-        authorization?.length === 1 ? authorization[0]?.replace(/^Bearer +/iu, 'Bearer ') : undefined;
-      const headers = value === undefined ? {} : { authorization: value };
+      const token = readBearer(authorization);
+      const headers = token === undefined ? {} : { authorization: `Bearer ${token}` };
       const auth = await authorizeWhileConnected(response, (disconnected) =>
         authorize(new Request(resource, { headers }), disconnected),
       );
@@ -172,7 +202,8 @@ export function createHttpMcp(
         refuseBearer(response, challenge, auth, authorization !== undefined);
         return;
       }
-      if (!prepareBody(request, response)) return;
+      const prepared = await prepareBody(request, response);
+      if (!prepared || response.destroyed) return;
       await handle(
         {
           auth,
@@ -192,11 +223,27 @@ export function createHttpMcp(
     }
   };
 
-  return {
-    dispatch,
-    close: async () => {
+  const closeBeforeDeadline = async (deadline: AbortSignal) => {
+    const expired = Promise.withResolvers<never>();
+    const onDeadline = () => {
+      const reason: unknown = deadline.reason;
+      expired.reject(reason instanceof Error ? reason : new Error('HTTP handler cleanup deadline expired'));
+    };
+    if (deadline.aborted) onDeadline();
+    else deadline.addEventListener('abort', onDeadline, { once: true });
+    try {
       lifetime.abort();
-      await handler.close();
-    },
+      await Promise.race([expired.promise, handler.close()]);
+    } finally {
+      deadline.removeEventListener('abort', onDeadline);
+    }
   };
+
+  let closing: Promise<void> | undefined;
+  const close: Release = (deadline) => {
+    closing ??= Promise.resolve().then(() => closeBeforeDeadline(deadline));
+    return closing;
+  };
+
+  return { dispatch, close };
 }

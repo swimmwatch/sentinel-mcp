@@ -79,11 +79,11 @@ test('the configured owner can discover a stateless modern Sentinel endpoint', a
   });
 });
 
-test('one Bearer credential may have more than one separating space', async () => {
+test('one Bearer credential accepts a case-insensitive scheme and multiple separating spaces', async () => {
   const { env, ports, sign } = await startProvider();
   await start(env, ports);
   const token = await sign();
-  const authorization = `Bearer   ${token}`;
+  const authorization = `bEaReR   ${token}`;
   const response = await discover(ports.mcp, undefined, { headers: { authorization } });
   expect(response.status).toBe(200);
   const repeated = await discover(ports.mcp, undefined, {
@@ -197,6 +197,33 @@ test('accepts a 1 MiB discovery body and returns 413 above it with or without a 
     expect(rejected.status).toBe(413);
     expect(rejected.informational).toEqual([]);
   }
+});
+
+test.each(['GET', 'HEAD'])('bounds chunked %s bodies without enabling the method for MCP', async (method) => {
+  const { env, ports, sign } = await startProvider();
+  await start(env, ports);
+  const token = await sign();
+  const headers = { authorization: `Bearer ${token}`, 'transfer-encoding': 'chunked' };
+  const body = ' '.repeat(mib);
+
+  const unauthenticated = await exchange(ports.mcp, {
+    path: '/mcp',
+    method,
+    body: '{}',
+    delivery: 'continue',
+  });
+  expect(unauthenticated.status).toBe(401);
+  expect(unauthenticated.informational).toEqual([]);
+  const withinLimit = await exchange(ports.mcp, { path: '/mcp', method, headers, body, delivery: 'chunked' });
+  expect(withinLimit.status).toBe(405);
+  const excess = await exchange(ports.mcp, {
+    path: '/mcp',
+    method,
+    headers,
+    body: `${body} `,
+    delivery: 'chunked',
+  });
+  expect(excess.status).toBe(413);
 });
 
 test('an ordinary disconnected request leaves the command able to serve and stop', async () => {
