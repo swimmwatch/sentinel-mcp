@@ -1,0 +1,8 @@
+# Send only the inputs needed to build the current core.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!src/*.ts
+**/.env*
