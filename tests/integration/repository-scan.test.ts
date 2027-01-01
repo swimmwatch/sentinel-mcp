@@ -2,9 +2,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { withPinnedTool } from '#scripts/ci/pinned-tool';
+import { scanRepository } from '#scripts/ci/repository-scan';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
+
+vi.mock('#scripts/ci/pinned-tool', () => ({ withPinnedTool: vi.fn() }));
 
 const safeReport = { SchemaVersion: 2, Trivy: { Version: '0.77.0' }, ArtifactType: 'filesystem' };
 const skipUpdate = 'TRIVY_SKIP_CHECK_UPDATE';
@@ -30,10 +34,18 @@ function fixture(scanner: string) {
   const tmp = join(root, 'tmp');
   mkdirSync(tmp);
   const gitEnv = {
-    ...process.env,
+    PATH: process.env.PATH,
+    HOME: root,
+    XDG_CONFIG_HOME: root,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
+  };
+  const npmEnv = {
+    ...gitEnv,
     NODE_DISABLE_COMPILE_CACHE: '1',
+    npm_config_cache: join(root, 'npm-cache'),
+    npm_config_userconfig: join(root, 'npm-user.conf'),
+    npm_config_globalconfig: join(root, 'npm-global.conf'),
     TMPDIR: tmp,
     [skipUpdate]: 'true',
   };
@@ -46,31 +58,40 @@ function fixture(scanner: string) {
   writeFileSync(join(root, 'untracked.txt'), 'untracked');
   writeFileSync(join(root, 'ignored.txt'), 'ignored');
 
-  // Substitute only the external executable; never add a production bypass for the archive pin.
-  cpSync(new URL('../../scripts/ci', import.meta.url), join(root, 'scripts', 'ci'), { recursive: true });
-  writeFileSync(
-    join(root, 'package.json'),
-    JSON.stringify({
-      type: 'module',
-      scripts: manifest.scripts,
-      imports: { ...manifest.imports, '#scripts/ci/pinned-tool': './pinned-tool-double.mjs' },
-    }),
-  );
-  writeFileSync(
-    join(root, 'pinned-tool-double.mjs'),
-    "export function withPinnedTool(_tool, use) { return use(new URL('./fixture-trivy.mjs', import.meta.url).pathname); }\n",
-  );
-  writeFileSync(join(root, 'fixture-trivy.mjs'), `#!${process.execPath}\n${fixtureProgram}\n${scanner}`, {
+  const binary = join(root, 'fixture-trivy.mjs');
+  writeFileSync(binary, `#!${process.execPath}\n${fixtureProgram}\n${scanner}`, {
     mode: 0o700,
   });
-  const run = () =>
-    spawnSync('npm', ['run', 'scan:repository'], {
+
+  // Substitute only the external executable; never add a production bypass for the archive pin.
+  const run = (cwd = root, signal = new AbortController().signal) => {
+    vi.stubEnv('TMPDIR', tmp);
+    vi.stubEnv(skipUpdate, 'true');
+    vi.mocked(withPinnedTool).mockImplementation(async (_tool, use) => await use(binary));
+    return scanRepository(cwd, signal);
+  };
+  const runCli = (overrides: NodeJS.ProcessEnv = {}) => {
+    cpSync(new URL('../../scripts/ci', import.meta.url), join(root, 'scripts', 'ci'), { recursive: true });
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({
+        type: 'module',
+        scripts: manifest.scripts,
+        imports: { ...manifest.imports, '#scripts/ci/pinned-tool': './pinned-tool-double.mjs' },
+      }),
+    );
+    writeFileSync(
+      join(root, 'pinned-tool-double.mjs'),
+      "import { fileURLToPath } from 'node:url';\nexport function withPinnedTool(_tool, use) { return use(fileURLToPath(new URL('./fixture-trivy.mjs', import.meta.url))); }\n",
+    );
+    return spawnSync('npm', ['run', 'scan:repository'], {
       cwd: root,
-      env: gitEnv,
+      env: { ...npmEnv, ...overrides },
       encoding: 'utf8',
       timeout: 10_000,
     });
-  return { git, root, run, tmp };
+  };
+  return { git, root, run, runCli, tmp };
 }
 
 function emit(report: unknown): string {
@@ -82,9 +103,9 @@ const clean = `checks(); ${emit(safeReport)}`;
 test.skipIf(process.platform === 'win32')(
   'accepts a clean staged snapshot, not unstaged, untracked or ignored data',
   () => {
-    const { run } = fixture(clean);
+    const { runCli } = fixture(clean);
 
-    const result = run();
+    const result = runCli();
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
@@ -112,13 +133,13 @@ test.skipIf(process.platform === 'win32').each([
     { Severity: 'HIGH', Category: 'restricted', Name: marker },
     'secrets=0 misconfigurations=0 licenses=1',
   ],
-])('blocks %s findings and prints only counts on the public streams', (kind, finding, counts) => {
+])('blocks %s findings and prints only counts on the public streams', async (kind, finding, counts) => {
   const report = { ...safeReport, Results: [{ Target: marker, [kind]: [finding] }] };
   const { run } = fixture(
     `checks(); ${emit(report)} console.error(${JSON.stringify(marker)}); process.exitCode = 3;`,
   );
 
-  const result = run();
+  const result = await run();
 
   expect(result.status).toBe(1);
   expect(result.stdout).toContain(`Repository scan: ${counts} (HIGH/CRITICAL)`);
@@ -132,10 +153,10 @@ test.skipIf(process.platform === 'win32').each([
     'embedded fallback even with partial cache data',
     `checks(); console.error('Falling back to embedded checks', ${JSON.stringify(marker)});`,
   ],
-])('fails closed with %s even if Trivy reports a clean scan', (_case, setup) => {
+])('fails closed with %s even if Trivy reports a clean scan', async (_case, setup) => {
   const { run } = fixture(`${setup} ${emit(safeReport)}`);
 
-  const result = run();
+  const result = await run();
 
   expect(result.status).toBe(2);
   expect(result.stderr).toBe('Repository scan failed: required Trivy checks bundle unavailable.\n');
@@ -144,15 +165,17 @@ test.skipIf(process.platform === 'win32').each([
 
 test.skipIf(process.platform === 'win32').each([
   ['damaged JSON', `console.log(${JSON.stringify(marker)});`],
+  ['damaged report shape', emit({ ...safeReport, Results: marker })],
+  ['unexpected scan process exit', `${emit(safeReport)} process.exitCode = 9;`],
   ['mismatched exit and report', `${emit(safeReport)} process.exitCode = 3;`],
   [
     'scan engine error with a clean report',
     `${emit(safeReport)} console.error('2027-01-01T00:00:00Z\tERROR\t' + ${JSON.stringify(marker)});`,
   ],
-])('fails without exposing details for %s', (_case, scanner) => {
+])('fails without exposing details for %s', async (_case, scanner) => {
   const { run } = fixture(`checks(); ${scanner}`);
 
-  const result = run();
+  const result = await run();
 
   expect(result.status).toBe(2);
   expect(result.stderr).toBe('Repository scan failed: Trivy execution failed.\n');
@@ -160,12 +183,12 @@ test.skipIf(process.platform === 'win32').each([
   expect(result.stdout).not.toContain('secrets=0');
 });
 
-test.skipIf(process.platform === 'win32')('refuses staged symlinks before running the scanner', () => {
+test.skipIf(process.platform === 'win32')('refuses staged symlinks before running the scanner', async () => {
   const { git, root, run } = fixture(clean);
   symlinkSync('untracked.txt', join(root, 'staged-link'));
   git('add', '--', 'staged-link');
 
-  const result = run();
+  const result = await run();
 
   expect(result.status).toBe(2);
   expect(result.stderr).toBe('Repository scan failed: unsafe or unreadable Git index.\n');
@@ -173,9 +196,9 @@ test.skipIf(process.platform === 'win32')('refuses staged symlinks before runnin
 });
 
 test.skipIf(process.platform === 'win32')('cleans the scan workspace and fails on cancellation', () => {
-  const { run, tmp } = fixture(`${clean} process.kill(process.ppid, 'SIGTERM');`);
+  const { runCli, tmp } = fixture(`${clean} process.kill(process.ppid, 'SIGTERM');`);
 
-  const result = run();
+  const result = runCli();
 
   expect(result.status).toBe(2);
   expect(result.stderr).toBe('Repository scan failed: cancelled.\n');
@@ -184,16 +207,90 @@ test.skipIf(process.platform === 'win32')('cleans the scan workspace and fails o
 
 test.skipIf(process.platform === 'win32')(
   'refuses a staged credential path without opening a working file',
-  () => {
+  async () => {
     const { git, run } = fixture(clean);
     const object = git('rev-parse', ':ordinary.txt').toString('utf8').trim();
     git('update-index', '--add', '--cacheinfo', `100644,${object},private/.env`);
 
-    const result = run();
+    const result = await run();
 
     expect(result.status).toBe(2);
     expect(result.stderr).toBe('Repository scan failed: unsafe or unreadable Git index.\n');
     expect(result.stdout).not.toContain('private/.env');
+  },
+);
+
+test.skipIf(process.platform === 'win32')('does not use a foreign index selected in the environment', () => {
+  const local = fixture(clean);
+  const foreign = fixture(clean);
+  foreign.git('update-index', '--force-remove', '--', 'ordinary.txt');
+
+  const result = local.runCli({
+    GIT_DIR: join(foreign.root, '.git'),
+    GIT_INDEX_FILE: join(foreign.root, '.git', 'index'),
+    GIT_OBJECT_DIRECTORY: join(foreign.root, '.git', 'objects'),
+    GIT_WORK_TREE: foreign.root,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.bare',
+    GIT_CONFIG_VALUE_0: 'true',
+  });
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('secrets=0');
+});
+
+test
+  .skipIf(process.platform === 'win32')
+  .each([
+    '.scratch/local-notes.txt',
+    '.scratch/snt-draft/private.md',
+    '.scratch/snt-5/.scratch/private.md',
+    '.agents/worktrees/foreign/private.md',
+    '.codegraph/local.db',
+  ])('refuses staged private artifacts such as %s', async (path) => {
+  const { git, run } = fixture(clean);
+  const object = git('rev-parse', ':ordinary.txt').toString('utf8').trim();
+  git('update-index', '--add', '--cacheinfo', `100644,${object},${path}`);
+
+  const result = await run();
+
+  expect(result.status).toBe(2);
+  expect(result.stderr).toBe('Repository scan failed: unsafe or unreadable Git index.\n');
+  expect(`${result.stdout}${result.stderr}`).not.toContain(path);
+});
+
+test.skipIf(process.platform === 'win32')('scans a linked worktree with a tracked Task record', async () => {
+  const { git, root, run, tmp } = fixture(clean);
+  const object = git('rev-parse', ':ordinary.txt').toString('utf8').trim();
+  git('update-index', '--add', '--cacheinfo', `100644,${object},.scratch/snt-5/task.md`);
+  git(
+    '-c',
+    'user.name=Scanner Fixture',
+    '-c',
+    'user.email=scanner@example.invalid',
+    'commit',
+    '-qm',
+    'Fixture',
+  );
+  const linked = join(root, 'linked');
+  git('worktree', 'add', '--quiet', '--detach', linked);
+
+  const result = await run(linked);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('secrets=0');
+  expect(readdirSync(tmp)).toEqual([]);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'refuses partial scans started in a repository subdirectory',
+  async () => {
+    const { tmp, run } = fixture(clean);
+
+    const result = await run(tmp);
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toBe('Repository scan failed: unsafe or unreadable Git index.\n');
   },
 );
 
@@ -260,7 +357,7 @@ test.skipIf(process.platform === 'win32').each([
   },
 ])(
   'uses only the exact development exception for $name',
-  ({ dev, version, license, pkgName, runtime, status }) => {
+  async ({ dev, version, license, pkgName, runtime, status }) => {
     const report = {
       ...safeReport,
       Results: [
@@ -281,7 +378,7 @@ test.skipIf(process.platform === 'win32').each([
     );
     git('add', '--', 'package-lock.json');
 
-    const result = run();
+    const result = await run();
 
     expect(result.status).toBe(status);
     expect(result.stdout).toContain(
@@ -294,7 +391,7 @@ test.skipIf(process.platform === 'win32').each([
 
 test.skipIf(process.platform === 'win32')(
   'never applies a license exception to a secret or misconfiguration',
-  () => {
+  async () => {
     const report = {
       ...safeReport,
       Results: [
@@ -320,7 +417,7 @@ test.skipIf(process.platform === 'win32')(
     );
     git('add', '--', 'package-lock.json');
 
-    const result = run();
+    const result = await run();
 
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(

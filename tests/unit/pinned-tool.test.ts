@@ -48,6 +48,18 @@ test.each([
   expect(existsSync(join(directory, 'tool.tar.gz'))).toBe(false);
 });
 
+test('removes its partial download if installing the verified archive fails', async () => {
+  const directory = temporaryWorkspace();
+  const download = () => {
+    mkdirSync(join(directory, 'tool.tar.gz'));
+    return Promise.resolve(new Response(content));
+  };
+
+  await expect(fetchVerified(url, sha256, directory, download)).rejects.toThrow();
+
+  expect(readdirSync(directory)).toEqual(['tool.tar.gz']);
+});
+
 // The pinned releases support Linux and macOS, where the fixture can be a shell script.
 test.skipIf(process.platform === 'win32').each([
   ['0', true],
@@ -92,6 +104,7 @@ test.skipIf(process.platform === 'win32')(
 
     const cwd = join(cache, ...Array<string>(20).fill('sandbox'));
     mkdirSync(cwd, { recursive: true });
+    vi.stubEnv('TAR_OPTIONS', '--sentinel-fixture-not-a-tar-option');
     const result = await withPinnedTool(
       tool,
       (binary) => spawnSync(binary, { cwd, encoding: 'utf8' }),

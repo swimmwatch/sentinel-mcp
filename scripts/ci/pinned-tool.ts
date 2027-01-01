@@ -1,8 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
+import { promisify } from 'node:util';
 
 interface ReleaseArchive {
   readonly asset: string;
@@ -22,6 +23,54 @@ export interface PinnedTool extends ToolRelease {
 const cacheDirectory = '.cache/tools';
 const downloadTimeoutMs = 120_000;
 const extractionTimeoutMs = 30_000;
+const exec = promisify(execFile);
+
+function removeOwnedDirectory(directory: string, primary?: { cause: unknown }): void {
+  try {
+    rmSync(directory, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+  } catch (cleanup) {
+    if (!primary) throw cleanup;
+    throw new AggregateError([primary.cause, cleanup], 'Pinned tool operation and cleanup failed', {
+      cause: cleanup,
+    });
+  }
+}
+
+async function inTemporaryDirectory<T>(prefix: string, use: (directory: string) => T): Promise<Awaited<T>> {
+  const directory = mkdtempSync(prefix);
+  let primary: { cause: unknown } | undefined;
+  try {
+    return await use(directory);
+  } catch (cause) {
+    primary = { cause };
+    throw cause;
+  } finally {
+    removeOwnedDirectory(directory, primary);
+  }
+}
+
+async function extract(
+  archive: string,
+  directory: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const operation = exec('tar', ['-xzf', resolve(archive), '-C', directory, name], {
+    cwd: directory,
+    env: { PATH: process.env.PATH },
+    timeout: extractionTimeoutMs,
+    killSignal: 'SIGKILL',
+    signal,
+  });
+  const closed = new Promise<void>((resolve) => {
+    operation.child.once('close', () => resolve());
+  });
+  try {
+    await operation;
+  } finally {
+    await closed;
+  }
+}
 
 function digest(content: Uint8Array): string {
   return createHash('sha256').update(content).digest('hex');
@@ -50,10 +99,12 @@ export async function fetchVerified(
   if (digest(content) !== sha256) throw new Error(`Checksum mismatch: ${url}`);
 
   mkdirSync(directory, { recursive: true });
-  const partial = `${archive}.${String(process.pid)}.partial`;
-  writeFileSync(partial, content);
-  renameSync(partial, archive);
-  return archive;
+  return inTemporaryDirectory(join(directory, 'release-'), (staging) => {
+    const partial = join(staging, 'archive.partial');
+    writeFileSync(partial, content, { flag: 'wx' });
+    renameSync(partial, archive);
+    return archive;
+  });
 }
 
 /** Use a verified executable only while its extracted copy exists. */
@@ -75,18 +126,11 @@ export async function withPinnedTool<T>(
     signal,
   );
   // Extract from the verified archive on every run instead of trusting an old binary.
-  const directory = mkdtempSync(resolve(cache, `${tool.name}-`));
-  try {
-    execFileSync('tar', ['-xzf', archive, '-C', directory, tool.name], {
-      stdio: 'pipe',
-      timeout: extractionTimeoutMs,
-      killSignal: 'SIGKILL',
-    });
+  return inTemporaryDirectory(resolve(cache, `${tool.name}-`), async (directory) => {
+    await extract(archive, directory, tool.name, signal);
     signal?.throwIfAborted();
-    return await use(join(directory, tool.name));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+    return use(join(directory, tool.name));
+  });
 }
 
 /** Run one pinned release from its verified archive and report whether it passed. */
