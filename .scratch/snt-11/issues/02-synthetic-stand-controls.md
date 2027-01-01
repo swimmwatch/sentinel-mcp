@@ -4,9 +4,9 @@
 
 **Group:** 1
 **Blocked by:** No ticket blockers; review the corrected record before starting.
-**Status:** ready-for-agent
+**Status:** resolved
 
-**Verification:** revised checklist pending. Earlier model and loopback checks passed only at their original boundary. The separate VPN stand and its runtime evidence are no longer required and were not run.
+**Verification:** documentation checklist reviewed and accepted. Earlier model and loopback results retain their original scope. The separate VPN stand was not run and is no longer required; real VPN behavior remains unverified.
 
 ## Inputs and test seam
 
@@ -20,10 +20,38 @@
 
 ## Done when
 
-- [ ] Map the generalized VPN-owned namespace and least-privilege application layout to the approved Sentinel design, without copying private code or installation details. Identify any material mismatch that needs an owner decision rather than choosing a new mechanism.
-- [ ] List observable checks for 03–04: the approved image, runtime restrictions and limits, only the approved attachment, no published ports or direct network fallback, guard-before-start, reverse stop and guarded replacement. Include the IPv4, IPv6 and DNS declarations and the VPN-only peer exception; do not propose traffic probes.
-- [ ] Separate resolved-configuration checks, existing no-network stdio/lifecycle observations and required repository/CI results. Specify how to record expected versus actual and distinguish a declaration from a runtime observation.
-- [ ] Preserve the earlier model results and explicitly mark the removed VPN-stand certification, tunnel and fault observations as not run. No stand, credentials, or VPN appliance proof is required for this checklist.
+- [x] Map the generalized VPN-owned namespace and least-privilege application layout to the approved Sentinel design, without copying private code or installation details. Identify any material mismatch that needs an owner decision rather than choosing a new mechanism.
+- [x] List observable checks for 03–04: the approved image, runtime restrictions and limits, only the approved attachment, no published ports or direct network fallback, guard-before-start, reverse stop and guarded replacement. Include the IPv4, IPv6 and DNS declarations and the VPN-only peer exception; do not propose traffic probes.
+- [x] Separate resolved-configuration checks, existing no-network stdio/lifecycle observations and required repository/CI results. Specify how to record expected versus actual and distinguish a declaration from a runtime observation.
+- [x] Preserve the earlier model results and explicitly mark the removed VPN-stand certification, tunnel and fault observations as not run. No stand, credentials, or VPN appliance proof is required for this checklist.
+
+## Sentinel conformance checklist for 03–04
+
+This checklist maps the agreed least-privilege layout to [Sentinel design §1](../../../docs/technical-design.md#1-parts), [§11](../../../docs/technical-design.md#11-installation), and the [corrected specification](../spec.md#implementation-decisions). The core retains its stdio interface and the VPN service owns the shared network namespace and guard. Other Sentinel roles do not join that namespace. No material design mismatch was found in the documentation review. If the eventual integration needs a different isolation mechanism, a new runtime dependency or access, or more privileges than approved, stop the dependent change and present that decision to the owner rather than substituting a mechanism.
+
+| Rule and source | Expected Sentinel artifact or behavior | Evidence and limit |
+| --- | --- | --- |
+| Pinned image and unchanged stdio, [spec build/runtime](../spec.md#implementation-decisions) | The resolved core service selects the approved digest-pinned image built with the existing lock and preserves its stdio entry point. | **Static:** compare the image reference and entry point in Sentinel's resolved declarations with the reviewed build identity. **Observed previously:** 01 confirmed the non-root image, MCP identity and capabilities, protocol-only stdout, sanitized diagnostics, EOF and `SIGTERM` without application networking. It did not observe the future guarded setup. |
+| Least privilege and limits, [design §11](../../../docs/technical-design.md#L320-L325) | The core is non-root, has a read-only root, no Linux capabilities, no privilege escalation or Docker socket, and no published ports. Its ceilings are 256 MiB, half a CPU and an explicit finite process limit. | **Static:** inspect the resolved Sentinel service for each setting. A missing or contradictory setting fails that check. Do not infer the effective restrictions or production sizing from the declaration or from 01. |
+| Single VPN-owned network boundary, [design §11](../../../docs/technical-design.md#L320-L324) and [spec network decisions](../spec.md#implementation-decisions) | Only the VPN service manages its network. The core shares only that namespace, with no alternate attachment or direct route. The declared guard denies direct application IPv4, IPv6 and DNS over UDP and TCP, including on loss of peer, route or VPN network. The only off-tunnel exception is the VPN service's intended encrypted connection to its configured peer; it is not an application exception. | **Static:** review resolved attachments, permissions and Sentinel's policy inputs for the denied paths, family/transport coverage and the narrow exception. A missing denial, an alternate attachment, or an app-usable exception fails the conformance check. This does not observe packets, DNS routing, or the real VPN. |
+| Guard before start, [design §11](../../../docs/technical-design.md#L322-L324) and [spec lifecycle](../spec.md#expected-outcomes-and-actual-status) | The core is gated on an active guard; missing or not-ready policy must not allow an unguarded start or a fallback path. | **Static:** review the dependency, readiness condition and missing/unready branches in Sentinel's own declarations. Separately report any actual no-network process observation at the existing lifecycle seam; do not infer real VPN readiness from it. |
+| Reverse stop and guarded replacement, [design §11](../../../docs/technical-design.md#L324-L325) | Dependents stop before the VPN namespace is stopped or replaced. Core restart or reattachment waits for the replacement guard; there is no unguarded intermediate attachment. | **Static:** review Sentinel's stop and replacement ordering and prerequisites. Record as **observed** only transitions exercised through an existing authorized no-network lifecycle seam. Keep other transitions unverified; EOF and `SIGTERM` alone do not prove network replacement order. |
+| Repository checks and mandatory CI, [spec testing decisions](../spec.md#testing-decisions) and [workflow](../../../WORKFLOW.md#required-checks) | Record the required repository checks on the integration revision, including conditional checks when applicable. Require the actual CI gate before merge. | **Executed check:** cite the revision and the actual check result. The historical repository result and prior loopback/model results are not CI for the future integration or observations of network policy. No check in this row was run by this documentation ticket. |
+
+For each later check, record its criterion and source, reviewed or tested revision, evidence type, expected result, actual result or `not run`, exit status where applicable, and a sanitized evidence reference. A static match passes only the declaration check. Record a contradicting declaration as failed and an unexercised transition as unverified. Distinguish that from a process observation and from a separate repository or CI result. Never label an unrun case as passed.
+
+## Documentation review receipt
+
+Reviewed the checklist against the [owner correction](../task.md#owner-correction-2027-01-02-011204-msk), the approved own-project design and the corrected specification at `83d702d66e9cdbd7aa4d037a89fee14d36538938`. This is a document review, not a result for the upcoming Sentinel configuration or lifecycle integration.
+
+| Acceptance criterion | Checklist coverage | Review result |
+| --- | --- | --- |
+| Map the defensive layout and identify a material mismatch | Network ownership, VPN namespace and least privilege; [design §1](../../../docs/technical-design.md#1-parts), [§11](../../../docs/technical-design.md#11-installation), and the approved [reference comparison](../task.md#reference-comparison) | Aligned at design level. No unapproved access or mechanism assumed. |
+| Define Sentinel checks and negative cases | Image, restrictions, limits, single attachment, denial and peer exception, missing/unready guard and reverse ordering in the [checklist](#sentinel-conformance-checklist-for-0304) | Covered. Requirements are expressed as checks of Sentinel's own configuration and bounded lifecycle, not as traffic probes. |
+| Separate evidence types and require actual results | Checklist evidence column and receipt fields; [01 image receipt](01-pinned-stdio-image.md#group-1-review-correction-receipt) and the [required gate](../../../WORKFLOW.md#required-checks) | Covered. Prior process observations, future static configuration checks, future lifecycle results and CI are distinct. |
+| Preserve earlier evidence without crediting the omitted VPN work | [Historical evidence](#historical-implementation-evidence-before-the-owner-correction) and [review correction receipt](#group-1-review-correction-receipt) below | Prior static model checks and four loopback tests remain as recorded. Separate VPN certification, tunnel and real VPN behavior, and peer/route/network fault observations were **not run and are unverified**. They are outside this ticket's acceptance. |
+
+The document review covered all four criteria. The link and diff checks passed, and the historical evidence matches the published base exactly. No product, VPN, network, or CI check ran for this documentation change. Resolution closes only the checklist; 03 and 04 remain unstarted here.
 
 ## Historical implementation evidence before the owner correction
 
