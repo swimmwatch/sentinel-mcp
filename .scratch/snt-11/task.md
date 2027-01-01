@@ -6,6 +6,12 @@
 **Blocked by:** none
 **Starts when:** none
 
+## Owner correction (2027-01-02 01:12:04 MSK)
+
+In reply to the proposed separate VPN stand, the owner said: “Погоди, зачем? Тебе просто надо так же сделать, как и в проекте [private reference]. Не надо ничего проверять здесь”. Only the private project name is redacted in this public record; the original wording remains in the owner's message.
+
+The accepted interpretation is to reuse the existing defensive design, not to certify the VPN again in SNT-11. Keep Sentinel's build, declarative configuration, startup and lifecycle checks, and required CI. The confidentiality invariant and the core's runtime restrictions remain requirements. Do not mark the omitted VPN checks passed.
+
 ## Scope
 
 - Build the current stdio core into a pinned image. Run it as non-root with a read-only filesystem, least privilege, and CPU, memory, and process limits. Publish no ports.
