@@ -26,6 +26,7 @@ To connect a client, use the command `node` with the absolute path to `dist/cli.
 
 ## Where to work
 
+- [Product requirements](docs/prd.md), [technical design](docs/technical-design.md) and [roadmap](docs/roadmap.md): what is going to be built, how, and in which order.
 - [Contributor guide](CONTRIBUTING.md): development loop and project layout.
 - [Development and CI](docs/engineering/development.md): commands, CI jobs, dependencies and publication checklist.
 - [Testing guide](tests/README.md): focused suites, worker limits and reports.
