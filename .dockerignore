@@ -4,5 +4,12 @@
 !package-lock.json
 !tsconfig.json
 !tsconfig.build.json
-!src/*.ts
+!src/cli.ts
+!src/command.ts
+!src/configuration.ts
+!src/events.ts
+!src/logger.ts
+!src/metadata.ts
+!src/resources.ts
+!src/server.ts
 **/.env*

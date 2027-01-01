@@ -69,39 +69,48 @@ async function listenTcp(server, host, port, signal) {
   return server.address().port;
 }
 
+/** Bind one family's observers, rolling back partial startup without cancelling the caller. */
 export async function observe(side, family, host, ports, log, signal) {
+  const rollback = new AbortController();
+  const lifetime = AbortSignal.any([signal, rollback.signal]);
   const observed = (protocol, reply) => {
     log(`${side} ipv${family} ${protocol} observed`);
     return reply;
   };
-  const udp = createSocket({ type: `udp${family}`, ipv6Only: family === 6, signal });
-  udp.on('message', (message, sender) => {
-    if (matchesQuestion(message)) {
-      udp.send(observed('dns-udp', dnsReply(side, message)), sender.port, sender.address);
-    }
-  });
-  const listening = once(udp, 'listening', { signal });
-  udp.bind(ports.dns, host);
-  await listening;
-  udp.on('error', () => {
-    process.exitCode = 2;
-    udp.close();
-  });
+  try {
+    lifetime.throwIfAborted();
+    const udp = createSocket({ type: `udp${family}`, ipv6Only: family === 6, signal: lifetime });
+    udp.on('message', (message, sender) => {
+      if (matchesQuestion(message)) {
+        udp.send(observed('dns-udp', dnsReply(side, message)), sender.port, sender.address);
+      }
+    });
+    const listening = once(udp, 'listening', { signal: lifetime });
+    udp.bind(ports.dns, host);
+    await listening;
+    udp.on('error', () => {
+      process.exitCode = 2;
+      udp.close();
+    });
 
-  const frame = dnsFrame(question);
-  const dns = tcpListener(frame.length, (message) => {
-    if (message.length !== frame.length || message.readUInt16BE() !== question.length) return undefined;
-    const query = message.subarray(2);
-    if (matchesQuestion(query)) return observed('dns-tcp', dnsFrame(dnsReply(side, query)));
-  });
-  const tcpPort = await listenTcp(dns, host, ports.dns, signal);
+    const frame = dnsFrame(question);
+    const dns = tcpListener(frame.length, (message) => {
+      if (message.length !== frame.length || message.readUInt16BE() !== question.length) return undefined;
+      const query = message.subarray(2);
+      if (matchesQuestion(query)) return observed('dns-tcp', dnsFrame(dnsReply(side, query)));
+    });
+    const tcpPort = await listenTcp(dns, host, ports.dns, lifetime);
 
-  const traffic = tcpListener(request.length, (message) => {
-    if (message.equals(readiness)) return ready;
-    if (message.equals(request)) return observed('request', requestReply(side));
-  });
-  const trafficPort = await listenTcp(traffic, host, ports.request, signal);
-  return { request: trafficPort, udp: udp.address().port, tcp: tcpPort };
+    const traffic = tcpListener(request.length, (message) => {
+      if (message.equals(readiness)) return ready;
+      if (message.equals(request)) return observed('request', requestReply(side));
+    });
+    const trafficPort = await listenTcp(traffic, host, ports.request, lifetime);
+    return { request: trafficPort, udp: udp.address().port, tcp: tcpPort };
+  } catch (error) {
+    rollback.abort();
+    throw error;
+  }
 }
 
 async function tcpExchange(host, port, message, expected) {
