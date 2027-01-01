@@ -83,6 +83,39 @@ function holdDiscovery(port: number, token: string) {
   return { authorized, result, complete: () => req.end(body), close: () => agent.destroy() };
 }
 
+function delayCloseAcknowledgement(port: number, duringBind?: () => void) {
+  const nativeClosed = Promise.withResolvers<() => void>();
+  let closeCalls = 0;
+  let beganListening = false;
+  const listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args) {
+    NetServer.prototype.listen.apply(this, args);
+    if (args[0] !== port) return this;
+    listen.mockRestore();
+
+    // Let Node do real I/O; hold only the acknowledgment on this owned listener.
+    this.once('listening', () => {
+      beganListening = true;
+    });
+    const nativeClose = this.close.bind(this);
+    vi.spyOn(this, 'close').mockImplementation((callback) => {
+      closeCalls += 1;
+      return nativeClose((error) => {
+        nativeClosed.resolve(() => callback?.(error));
+      });
+    });
+    duringBind?.();
+    return this;
+  });
+  onTestFinished(() => {
+    listen.mockRestore();
+  });
+  return {
+    nativeClosed: nativeClosed.promise,
+    closeCalls: () => closeCalls,
+    listening: () => beganListening,
+  };
+}
+
 test('stopping closes admission and readiness before draining an authorized request', async () => {
   const { env, ports, sign } = await startProvider();
   const command = start(env);
@@ -130,22 +163,30 @@ test('stopping closes admission and readiness before draining an authorized requ
   await httpPorts(ports.mcp, ports.health);
 });
 
-test('the cleanup deadline ends an authorized exchange that does not finish', async () => {
+test('the cleanup deadline frees a live socket without claiming an unacknowledged close succeeded', async () => {
   const { env, ports, sign } = await startProvider();
+  const observed = delayCloseAcknowledgement(ports.mcp);
   const command = start(env);
   await command.running();
   const token = await sign();
   const held = holdDiscovery(ports.mcp, token);
-  let ended = false;
+  let peerEnded = false;
+  let nativeEnded = false;
+  const nativeClosed = observed.nativeClosed.then((acknowledge) => {
+    nativeEnded = true;
+    return acknowledge;
+  });
   const outcome = held.result
     .then(
       () => undefined,
       (error: unknown) => (error instanceof Error && 'code' in error ? error.code : undefined),
     )
     .finally(() => {
-      ended = true;
+      peerEnded = true;
     });
 
+  let acknowledge: (() => void) | undefined;
+  let deadlineReached = false;
   try {
     await held.authorized;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -154,18 +195,28 @@ test('the cleanup deadline ends an authorized exchange that does not finish', as
     expect((await exchange(ports.health, { path: '/readyz' })).status).toBe(503);
 
     await vi.advanceTimersByTimeAsync(4999);
-    expect(ended).toBe(false);
+    expect(peerEnded).toBe(false);
+    expect(nativeEnded).toBe(false);
+    expect(observed.closeCalls()).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
+    deadlineReached = true;
     expect(await outcome).toBe('ECONNRESET');
+    acknowledge = await nativeClosed;
 
     const { code, protocol, diagnostics } = await command.result;
     expect({ code, protocol }).toEqual({ code: 1, protocol: '' });
     expect(diagnostics).toContain('"event":"cli.failed","reason":"cleanup_failed"');
     expect(diagnostics).not.toContain('"event":"server.stopped"');
     expect(diagnostics.includes(token)).toBe(false);
+    expect(observed.closeCalls()).toBe(1);
+    await httpPorts(ports.mcp, ports.health);
   } finally {
+    acknowledge?.();
     held.close();
-    vi.useRealTimers();
+    if (vi.isFakeTimers()) {
+      if (!deadlineReached) await vi.advanceTimersByTimeAsync(5000);
+      vi.useRealTimers();
+    }
   }
   const restarted = start(env);
   await restarted.running();
@@ -179,27 +230,9 @@ test('a pending bind rolls back once and reports a missed cleanup deadline witho
   const { env, ports } = await startProvider();
   const stop = new AbortController();
   const stopMarker = 'synthetic-startup-stop';
-  const nativeClosed = Promise.withResolvers<() => void>();
-  let closeCalls = 0;
-  let beganListening = false;
-  const listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args) {
-    NetServer.prototype.listen.apply(this, args);
-    if (args[0] !== ports.mcp) return this;
-
-    // Let Node do the real bind and close; withhold only the completion callback on this listener.
-    this.once('listening', () => {
-      beganListening = true;
-    });
-    const nativeClose = this.close.bind(this);
-    vi.spyOn(this, 'close').mockImplementation((callback) => {
-      closeCalls += 1;
-      return nativeClose((error) => {
-        nativeClosed.resolve(() => callback?.(error));
-      });
-    });
+  const observed = delayCloseAcknowledgement(ports.mcp, () => {
     stop.abort(new Error(stopMarker));
     stop.abort();
-    return this;
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const command = start(env, stop);
@@ -210,7 +243,7 @@ test('a pending bind rolls back once and reports a missed cleanup deadline witho
 
   let notifyClose: (() => void) | undefined;
   try {
-    notifyClose = await nativeClosed.promise;
+    notifyClose = await observed.nativeClosed;
     await vi.advanceTimersByTimeAsync(4999);
     expect(finished).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -219,14 +252,13 @@ test('a pending bind rolls back once and reports a missed cleanup deadline witho
     expect({ code, protocol }).toEqual({ code: 1, protocol: '' });
     expect(JSON.parse(diagnostics)).toMatchObject({ event: 'cli.failed', reason: 'cleanup_failed' });
     expect(diagnostics.includes(stopMarker)).toBe(false);
-    expect(closeCalls).toBe(1);
-    expect(beganListening).toBe(false);
+    expect(observed.closeCalls()).toBe(1);
+    expect(observed.listening()).toBe(false);
   } finally {
     notifyClose?.();
     stop.abort();
     await result;
     vi.useRealTimers();
-    listen.mockRestore();
   }
   await httpPorts(ports.mcp, ports.health);
 });
