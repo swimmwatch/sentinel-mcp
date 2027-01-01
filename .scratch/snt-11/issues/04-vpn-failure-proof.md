@@ -4,7 +4,9 @@
 
 **Group:** 3
 **Blocked by:** [03, restricted core and approved provider interface](03-guarded-core-start.md).
-**Status:** ready-for-agent
+**Status:** resolved
+
+**Verification:** Sentinel's resolved app model and exact image inputs matched the reviewed 03 evidence. No container, VPN or service lifecycle was run by this ticket. Live fail-closed behavior, replacement and deployment acceptance remain unverified in SNT-12.
 
 ## Inputs and test seam
 
@@ -18,10 +20,10 @@
 
 ## Done when
 
-- [ ] Check resolved Sentinel declarations against clarified 02: current pinned image, runtime restrictions and limits, no published ports, only the approved VPN namespace and no alternate attachment or app exception. Keep IPv4, IPv6, DNS and the owner's peer exception as confidentiality requirements, not observed traffic results.
-- [ ] Check the ordinary provider readiness dependency, missing/unready provider with no fallback, and normal reverse stop through Sentinel's declarations and the existing no-network process seam where observable. A parse-only model or healthy interface is not policy proof. Report live fail-closed behavior and safe replacement as unverified, not as requirements to reproduce here.
-- [ ] Record expected/actual, revision and exit status for the Sentinel checks, and run and record the required local repository checks. Keep the standard required CI gate for the later PR; do not claim a CI pass before it runs or open a PR in this ticket.
-- [ ] Preserve or remove only resources owned by any authorized no-network check, with sanitized evidence. Record live VPN, peer/route/network faults and safe deployment acceptance as not run here. The SNT-12 gate remains pending even if Sentinel's static and no-network checks pass.
+- [x] Check resolved Sentinel declarations against clarified 02: current pinned image, runtime restrictions and limits, no published ports, only the approved VPN namespace and no alternate attachment or app exception. Keep IPv4, IPv6, DNS and the owner's peer exception as confidentiality requirements, not observed traffic results.
+- [x] Check the ordinary provider readiness dependency, missing/unready provider with no fallback, and normal reverse stop through Sentinel's declarations and the existing no-network process seam where observable. A parse-only model or healthy interface is not policy proof. Report live fail-closed behavior and safe replacement as unverified, not as requirements to reproduce here.
+- [x] Record expected/actual, revision and exit status for the Sentinel checks, and run and record the required local repository checks. Keep the standard required CI gate for the later PR; do not claim a CI pass before it runs or open a PR in this ticket.
+- [x] Preserve or remove only resources owned by any authorized no-network check, with sanitized evidence. Record live VPN, peer/route/network faults and safe deployment acceptance as not run here. The SNT-12 gate remains pending even if Sentinel's static and no-network checks pass.
 
 ## Application verification receipt
 
@@ -51,3 +53,10 @@ Compose `2.40.3+ds1-0ubuntu1` used `config --format json` exclusively for model 
 - Corrected procedure Git checks on the checked revision: `git merge-base --is-ancestor origin/main HEAD`, `git diff --check origin/main...HEAD`, and Conventional Commit subject validation over `origin/main..HEAD` each exited `0`.
 - Dependencies and `.github/` did not change, so conditional `npm run security` and `npm run lint:workflows` did not apply. The upstream-dependent `npm run scan:repository` was not run locally; required PR CI remains pending. The original sanitized logs are retained under `.local/qa/snt-11/04-application-check/`. Corrected procedure and regression commands, result and Git logs, including failed attempts, are retained under `.local/qa/snt-11/04-review-fix.ImzPvBTf/` with a SHA-256 manifest.
 - Owned temporary parser directories, synthetic QA, generated `node_modules` and `dist`, and temporary npm home/config files were removed and verified absent (`0`). No endpoints, listeners or Docker resources were created. The shared cache and original 03 read-only evidence were preserved; 03's retained Task-owned image was not inspected, used or removed by 04.
+
+## Group 3 integration readback
+
+- **Base and scope:** `main` at `8c85033924ce5923e2a37439d02c478fdf17680d`; Group 3 started at `9dc2d373ae2deb723ad5ee7a944d918b87b9a248`. Original candidate `fd811d630ac5d85feeb98d3c66f2a88b3cb780d9` was integrated at `b0a9796441d72b1fa109ab696c6b74956cde3e76`. Corrected candidate `f0aabffa50e4057dd0e83707f3570106238e3cde` was integrated and checked at `3d1d21b11542df693612e64ebeaf21951187e979`; its procedure matches the implementer's checked `50d233a4095edef90edf75d5ed1c233553d74878`. Only the bounded procedure and completion records changed. No actual product declaration defect requires a 03 follow-up.
+- **Integrated checks:** the required local `npm run check` exited `0` on both integration revisions (187 unit/integration and 8 distribution tests per run). The extracted, reviewed offline procedure exited `0` on both; on the corrected revision the complete 44-entry evidence manifest and all 14 image inputs matched (`0`). Exact and repeated Compose renders, model comparisons and the byte comparison each exited `0`. Missing/wrong owner and absent/empty digest refused with expected parser exit `1` and no model. A different well-formed digest rendered (`0`) but failed the independent model assertion (`1`). Git diff, unchanged inputs and Conventional Commit checks each exited `0`. No current image lookup or runtime test was repeated. Conditional checks did not apply, the upstream-dependent repository scan was not run and required hosted CI is pending.
+- **Standards recheck:** both major findings (receipt authentication and path containment, and clean Node invocation) and the minor comparison-status finding were closed. **Spec recheck:** both minor findings (complete evidence pin and exact procedure revision/Git receipt) were closed. No remaining findings in scope. Corrected offline regressions and both integrated results are retained with verified local checksums. The first archive wrapper exited `1` without diagnostic; the separate comparison and SHA-256 verification of all copied files exited `0`.
+- **Disposition:** **4/5**. No real provider readiness or actual reverse service shutdown was observed. Fail-closed packet behavior, live replacement, and the safe deployment gate remain unverified in SNT-12. Removed the owned parser/build scratch; no Docker, provider, or network resource was created or changed. The 03 retained image stays available for authorized reuse. Group 4 was not started; no PR, merge to `main`, or deployment.
