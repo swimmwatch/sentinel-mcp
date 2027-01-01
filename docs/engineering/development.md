@@ -25,7 +25,7 @@ Focused test commands are in the [test guide](../../tests/README.md).
 
 Use `npm run scan:repository` on Linux or macOS (x64 or ARM64) to reproduce the Trivy check from the `repository` job. The tool is downloaded from an official release and its archive is verified against the pinned SHA-256 before use.
 
-Stage the changes you want to scan. The input is the regular-file content in the Git index, not unstaged edits, untracked or ignored files, or Git history. Credential file paths, symlinks and submodules are refused rather than opened or followed. The scan reports categories and counts, not secret values or raw scanner output. Exit `0` means clean, `1` means findings, and `2` means the scan could not complete safely.
+Stage the changes you want to scan. The input is the regular-file content in the current worktree's Git index, not unstaged edits, untracked or ignored files, or Git history. The command does not use ambient Git repository or index selectors. It refuses to open known credential and private local paths, including non-Task directories under `.scratch/`, and refuses symlinks and submodules. The scan reports categories and counts, not secret values or raw scanner output. Exit `0` means clean, `1` means findings, and `2` means the scan could not complete safely.
 
 Each run needs network access to load the upstream Trivy checks bundle. An unavailable bundle fails the gate rather than falling back to embedded checks. The command does not use a checkout's Trivy config, ignores or secret rules.
 
