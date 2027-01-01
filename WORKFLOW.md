@@ -11,7 +11,7 @@ approvals:
   specification: automatic
   merge: automatic
   deployment: automatic
-max_active_tasks: 1
+max_active_tasks: 5
 # models and reasoning share their keys: steps of the Task Session (ordinary, complex) and its subagents by role.
 models:
   ordinary: openai-codex/gpt-6.2-sol
