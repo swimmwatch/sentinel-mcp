@@ -1,11 +1,12 @@
 # SNT-5: Check the repository with Trivy
 
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 **Card:** [SNT-5](https://github.com/swimmwatch/sentinel-mcp/issues/5)
 **Blocked by:** none
 **Starts when:** no extra condition
 **Claim base:** `2db0b3d02b42e9cea1ab761e981cf7dab8e79ad1`
+**Resolution effective:** only when this record is on `main` and the closing pull request has merged.
 
 ## Facts and decisions
 
@@ -68,6 +69,12 @@
 - The same full-check logs show the unchanged integration suites passed. They check Events discovery on the supported revision and its absence on the older one in memory, and confirm invalid arguments and configuration exit 2 and 1, respectively, with no rejected value in diagnostics. These are integration assertions, not a new installed-package event probe or a test against live Dot.
 - The retained scanner run on the tested candidate returned 0, with zero open high or critical findings and two documented development-license exceptions. The pinned Trivy probes matched the expected exits: benign 0; synthetic secret and unsafe Dockerfile 1 each, with one finding in each respective category; unavailable checks bundle and staged private scratch 2 each. Diagnostics remained sanitized. No tests or scans were repeated for this record-only step.
 - macOS and Windows were not run locally; the required pull-request CI will run the platform test matrix later. Linux ARM64 and macOS Trivy binaries were not executed here, and live Dot was not checked. The existing sanitized evidence remains retained locally. No PR, merge or deployment was performed in this step.
+
+## Merge preparation
+
+- The branch contains current `main` at `194728a63ca0c41d0ed330510a5848c505325415`. Read-only reconciliation covered all 48 other open cards with complete pagination, blockers and owner comments; none needs correction. The two confirmed documentation findings were corrected in `a176d8a1b9b0efa9bce4d53de2357a6f495e195f`: the toolchain guide points to the Trivy version and checksum pins and distinguishes npm advisories/signatures from Trivy license checks on the lockfile. No other toolchain decision was changed.
+- After the documentation correction, `npm run check` passed 183 unit/integration and 8 offline distribution tests. `npm run security` passed with no advisories, 213 registry signatures and 95 attestations verified. `npm run lint:workflows` passed actionlint and zizmor with no findings. The diff and Conventional Commit checks passed. This final commit changes only this record; run the diff and commit-message checks again on it. Keep later pull-request CI results in the pull request.
+- The reviewed scanner, workflow, runtime and tests are unchanged from `675596a91fc55af4273cd4118c60d2a669ed61aa`. The earlier pinned scanner and synthetic results, CI-mode coverage, and the two independent reviews and rechecks above still apply: zero open critical or major findings and two listed minor findings. The change is repository CI and tooling only. The offline installed-package suite was rerun with the required checks; a separate product run is not applicable. A closing pull request is prepared for verification, not merge or deployment in this step.
 
 ## Comments
 
