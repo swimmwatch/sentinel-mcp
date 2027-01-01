@@ -6,6 +6,12 @@
 **Blocked by:** none
 **Starts when:** none
 
+## Owner correction (2027-01-02 02:04:01 MSK)
+
+In reply to proposing a separate policy-ready contract, the owner said: “Я не понял вопрос, у нас же должно всё так же работать, как и в этом [private reference] проекте. Зачем ты, что ты усложняешь?” Only the private project name is redacted in this public record; the original wording remains in the owner's message.
+
+Use the established reference architecture and its ordinary interface readiness as-is for the Sentinel application dependency. Do not invent a policy-attesting health signal, replacement mechanism, isolation technology, or certification step. Keep confidentiality and least privilege, including no published ports and no alternate network. Ordinary readiness is not proof of fail-closed behavior; live verification and the safe deployment gate remain with SNT-12, not passed here.
+
 ## Owner correction (2027-01-02 01:12:04 MSK)
 
 In reply to the proposed separate VPN stand, the owner said: “Погоди, зачем? Тебе просто надо так же сделать, как и в проекте [private reference]. Не надо ничего проверять здесь”. Only the private project name is redacted in this public record; the original wording remains in the owner's message.
