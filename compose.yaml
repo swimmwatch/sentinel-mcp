@@ -1,0 +1,22 @@
+# App fragment only. The trusted network owner must define the vpn service and
+# report healthy only when its egress guard is in effect. Sentinel supplies neither.
+services:
+  core:
+    # Exact local image ID (loaded manifest) validated in SNT-11 ticket 01.
+    image: sha256:4b0037a7b56d1ebfabc377642ce4116542fec86f0ff2191be85f508778d2d0fd
+    pull_policy: never
+    stdin_open: true
+    user: '1000:1000'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    restart: 'no'
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_healthy
