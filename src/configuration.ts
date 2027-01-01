@@ -104,10 +104,15 @@ function readList(env: NodeJS.ProcessEnv, field: string, valid: (item: string) =
 function readHttpUrl(env: NodeJS.ProcessEnv, field: string): string {
   const raw = readRequired(env, field);
   const url = URL.parse(raw);
-  const hasAuthority = /^https?:\/\/[^/@]+(?:\/|$)/u.test(raw);
-  const hasInvalidCharacter = /[\s\\?#]/u.test(raw);
+  const hasAuthority = /^https?:\/\/[^/?@]+(?:[/?]|$)/u.test(raw);
+  const hasInvalidCharacter = /[\s\\#]/u.test(raw);
   if (!url || !hasAuthority || hasInvalidCharacter || url.port === '0') {
-    throw new ConfigurationError(field, 'an HTTP URL without credentials, query, or fragment');
+    throw new ConfigurationError(field, 'an HTTP URL without credentials or fragment');
+  }
+  const hasQuery = raw.includes('?');
+  const allowsQuery = field === httpVariables.jwksUrl && url.protocol === 'https:';
+  if (hasQuery && !allowsQuery) {
+    throw new ConfigurationError(field, 'a URL without a query');
   }
   const isLoopback = loopbackHosts.has(url.hostname);
   if (url.protocol !== 'https:' && !isLoopback) {

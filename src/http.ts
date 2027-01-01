@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { HttpConfiguration } from '#src/configuration';
 import type { Log } from '#src/logger';
-import { type Release, withResources } from '#src/resources';
+import { CleanupError, type Release, withResources } from '#src/resources';
 
 const component = 'http';
 const loopback = '127.0.0.1';
@@ -31,9 +31,43 @@ function close(server: Server, deadline: AbortSignal): Promise<void> {
   });
 }
 
-async function bind(port: number, handle: RequestListener): Promise<Release> {
+function closePendingBind(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // close() cancels the pending listen even if no socket has been acquired yet.
+    server.close((error) => {
+      const notRunning = error && 'code' in error && error.code === 'ERR_SERVER_NOT_RUNNING';
+      if (error && !notRunning) reject(error);
+      else resolve();
+    });
+    server.closeAllConnections();
+  });
+}
+
+async function bind(port: number, handle: RequestListener, signal: AbortSignal): Promise<Release> {
+  signal.throwIfAborted();
   const server = createServer(handle);
-  await once(server.listen(port, loopback), 'listening');
+  let rollback: Promise<void> | undefined;
+  const cancel = () => {
+    rollback = closePendingBind(server);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    await once(server.listen(port, loopback), 'listening', { signal });
+    signal.throwIfAborted();
+  } catch (error) {
+    if (rollback) {
+      try {
+        await rollback;
+      } catch (cleanupError) {
+        throw new CleanupError([error, cleanupError]);
+      }
+    }
+    // Node's event wait wraps the stop reason in an AbortError.
+    if (signal.aborted && error instanceof Error && error.cause === signal.reason) signal.throwIfAborted();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
   return (deadline) => close(server, deadline);
 }
 
@@ -65,8 +99,8 @@ export async function serveHttp({ configuration, log, signal }: HttpOptions): Pr
 
   try {
     await withResources(signal, cleanupTimeoutMs, async ({ acquire }) => {
-      await acquire(() => bind(configuration.mcpPort, notFound));
-      await acquire(() => bind(configuration.healthPort, health));
+      await acquire((startup) => bind(configuration.mcpPort, notFound, startup));
+      await acquire((startup) => bind(configuration.healthPort, health, startup));
       signal.throwIfAborted();
       log('info', component, 'server.started');
       await stop.promise;

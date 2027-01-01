@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { createServer, type Server } from 'node:net';
+import process from 'node:process';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
@@ -32,10 +33,10 @@ async function reservePort(port = 0) {
   return { port: address.port, release: () => close(server) };
 }
 
-async function freePorts() {
-  const mcp = await reservePort();
+async function probeFreePorts(ports?: Ports): Promise<Ports> {
+  const mcp = await reservePort(ports?.mcp);
   try {
-    const health = await reservePort();
+    const health = await reservePort(ports?.health);
     await health.release();
     return { mcp: mcp.port, health: health.port };
   } finally {
@@ -43,13 +44,34 @@ async function freePorts() {
   }
 }
 
-async function verifyPortsReleased(ports: Ports): Promise<void> {
-  const mcp = await reservePort(ports.mcp);
+function verifyBoundLoopback(ports: Ports): void {
+  interface Handle {
+    readonly type: string;
+    readonly is_active: boolean;
+    readonly localEndpoint?: { readonly ip4?: string; readonly port: number } | null;
+    readonly remoteEndpoint?: object | null;
+  }
+
+  // Node 24 supports excludeNetwork, which prevents DNS lookups, but @types/node omits it.
+  const report: typeof process.report & { excludeNetwork?: boolean } = process.report;
+  if (report.excludeNetwork === undefined) throw new Error('Node must support a network-excluded report');
+  const { excludeEnv, excludeNetwork } = report;
   try {
-    const health = await reservePort(ports.health);
-    await health.release();
+    report.excludeEnv = true;
+    report.excludeNetwork = true;
+    const { libuv } = report.getReport() as { readonly libuv: readonly Handle[] };
+    for (const port of [ports.mcp, ports.health]) {
+      const listeners = libuv.filter((handle) => {
+        const ownsPort = handle.localEndpoint?.port === port;
+        return handle.type === 'tcp' && handle.is_active && ownsPort && handle.remoteEndpoint === null;
+      });
+      // Assert scalars so a failure does not print an endpoint or any of the diagnostic report.
+      expect(listeners.length).toBe(1);
+      expect(listeners[0]?.localEndpoint?.ip4 === loopback).toBe(true);
+    }
   } finally {
-    await mcp.release();
+    report.excludeEnv = excludeEnv;
+    report.excludeNetwork = excludeNetwork;
   }
 }
 
@@ -127,13 +149,14 @@ async function verifyRestart(ports: Ports): Promise<void> {
   expect((await send(ports.health, '/healthz')).status).toBe(200);
   command.stop.abort();
   expect(await command.result).toMatchObject({ code: 0, protocol: '' });
-  await verifyPortsReleased(ports);
+  await probeFreePorts(ports);
 }
 
 test('explicit HTTP is live but not ready and offers no MCP dispatch', async () => {
-  const ports = await freePorts();
+  const ports = await probeFreePorts();
   const command = start(['--http'], configuration(ports));
   await command.running();
+  verifyBoundLoopback(ports);
 
   expect(await send(ports.health, '/healthz')).toEqual({ status: 200, body: 'ok\n' });
   expect(await send(ports.health, '/readyz')).toEqual({ status: 503, body: 'not ready\n' });
@@ -152,13 +175,28 @@ test('explicit HTTP is live but not ready and offers no MCP dispatch', async () 
     .split('\n')
     .map((line) => (JSON.parse(line) as { event: string }).event);
   expect(events).toEqual(['server.started', 'server.stopping', 'server.stopped']);
-  await verifyPortsReleased(ports);
+  await probeFreePorts(ports);
+});
+
+test('accepts a query on the configured HTTPS signing-key URL without contacting a provider', async () => {
+  const ports = await probeFreePorts();
+  const command = start(['--http'], {
+    ...configuration(ports),
+    SENTINEL_MCP_HTTP_JWKS_URL: 'https://issuer.example.test/jwks?marker=synthetic',
+  });
+  await command.running();
+  expect((await send(ports.health, '/healthz')).status).toBe(200);
+  command.stop.abort();
+  const result = await command.result;
+  expect(result).toMatchObject({ code: 0, protocol: '' });
+  expect(result.diagnostics).not.toContain('marker=synthetic');
+  await probeFreePorts(ports);
 });
 
 test('rejects invalid HTTP settings before binding without logging the rejected value', async () => {
   const blocker = await reservePort();
   onTestFinished(blocker.release);
-  const { health } = await freePorts();
+  const { health } = await probeFreePorts();
   const result = await start(['--http'], {
     ...configuration({ mcp: blocker.port, health }),
     SENTINEL_MCP_HTTP_OWNER_SUBJECT: ' synthetic-invalid-setting ',
@@ -179,35 +217,37 @@ test.each([
   { field: 'SENTINEL_MCP_HTTP_ALLOWED_HOSTS', value: 'https://app.example.test' },
   { field: 'SENTINEL_MCP_HTTP_ALLOWED_ORIGINS', value: 'https://app.example.test/path' },
   { field: 'SENTINEL_MCP_HTTP_RESOURCE', value: 'https://sentinel.example.test/other' },
+  { field: 'SENTINEL_MCP_HTTP_RESOURCE', value: 'https://sentinel.example.test/mcp?marker=synthetic' },
   { field: 'SENTINEL_MCP_HTTP_ISSUER', value: 'http://issuer.example.test/' },
+  { field: 'SENTINEL_MCP_HTTP_ISSUER', value: 'https://issuer.example.test/?marker=synthetic' },
   { field: 'SENTINEL_MCP_HTTP_JWKS_URL', value: '' },
-  { field: 'SENTINEL_MCP_HTTP_JWKS_URL', value: 'https://issuer.example.test/jwks?marker=synthetic' },
+  { field: 'SENTINEL_MCP_HTTP_JWKS_URL', value: 'https://issuer.example.test/jwks#marker' },
   { field: 'SENTINEL_MCP_HTTP_SCOPE', value: 'sentinel:read sentinel:write' },
   { field: 'SENTINEL_MCP_HTTP_OWNER_SUBJECT', value: undefined },
 ])('rejects invalid or missing $field without binding', async ({ field, value }) => {
-  const ports = await freePorts();
+  const ports = await probeFreePorts();
   const result = await start(['--http'], { ...configuration(ports), [field]: value }).result;
   expect(result).toMatchObject({ code: 1, protocol: '' });
   expect(JSON.parse(result.diagnostics)).toMatchObject({ event: 'cli.configuration.rejected', field });
-  await verifyPortsReleased(ports);
+  await probeFreePorts(ports);
 });
 
 test('rejects equal listener ports as configuration, not as a bind failure', async () => {
-  const ports = await freePorts();
+  const ports = await probeFreePorts();
   const result = await start(['--http'], configuration({ ...ports, health: ports.mcp })).result;
   expect(result).toMatchObject({ code: 1, protocol: '' });
   expect(JSON.parse(result.diagnostics)).toMatchObject({
     event: 'cli.configuration.rejected',
     field: 'SENTINEL_MCP_HEALTH_PORT',
   });
-  await verifyPortsReleased(ports);
+  await probeFreePorts(ports);
 });
 
 test('default stdio does not open either HTTP port even with valid HTTP settings', async () => {
-  const ports = await freePorts();
+  const ports = await probeFreePorts();
   const command = start([], configuration(ports));
   await command.running();
-  await verifyPortsReleased(ports);
+  await probeFreePorts(ports);
   command.stdin.end();
   expect(await command.result).toMatchObject({ code: 0, protocol: '' });
 });
@@ -221,31 +261,37 @@ test.each([
   expect(result.protocol).toContain(output);
 });
 
-test('a failed second bind rolls back and a later start reuses both ports', async () => {
-  const { mcp, health } = await freePorts();
-  const blocker = await reservePort(health);
-  try {
-    const result = await start(['--http'], configuration({ mcp, health })).result;
-    expect(result).toMatchObject({ code: 1, protocol: '' });
-    expect(JSON.parse(result.diagnostics)).toMatchObject({ event: 'cli.failed', reason: 'internal_error' });
-  } finally {
-    await blocker.release();
-  }
-  await verifyPortsReleased({ mcp, health });
-  await verifyRestart({ mcp, health });
-});
+test.each(['mcp', 'health'] as const)(
+  'a failed bind on %s rolls back and a later start reuses both ports',
+  async (port) => {
+    const ports = await probeFreePorts();
+    const blocker = await reservePort(ports[port]);
+    try {
+      const result = await start(['--http'], configuration(ports)).result;
+      expect(result).toMatchObject({ code: 1, protocol: '' });
+      expect(JSON.parse(result.diagnostics)).toMatchObject({ event: 'cli.failed', reason: 'internal_error' });
+    } finally {
+      await blocker.release();
+    }
+    await probeFreePorts(ports);
+    await verifyRestart(ports);
+  },
+);
 
-test('a stop during the first bind skips the second port and permits a later start', async () => {
-  const { mcp, health } = await freePorts();
-  const blocker = await reservePort(health);
-  try {
-    // The local listen call settles asynchronously; the health port cannot be acquired while blocked.
-    const command = start(['--http'], configuration({ mcp, health }));
-    command.stop.abort();
-    expect(await command.result).toEqual({ code: 0, protocol: '', diagnostics: '' });
-  } finally {
-    await blocker.release();
-  }
-  await verifyPortsReleased({ mcp, health });
-  await verifyRestart({ mcp, health });
-});
+test.each(['mcp', 'health'] as const)(
+  'a stop during startup with %s occupied permits a later start',
+  async (port) => {
+    const ports = await probeFreePorts();
+    const blocker = await reservePort(ports[port]);
+    try {
+      // Cancel while the first listen is pending, before startup can report any bind result.
+      const command = start(['--http'], configuration(ports));
+      command.stop.abort();
+      expect(await command.result).toEqual({ code: 0, protocol: '', diagnostics: '' });
+    } finally {
+      await blocker.release();
+    }
+    await probeFreePorts(ports);
+    await verifyRestart(ports);
+  },
+);
