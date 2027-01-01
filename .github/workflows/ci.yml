@@ -57,6 +57,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run lint:workflows
       - run: npm run security
+      - run: npm run scan:repository
 
   required:
     name: required
