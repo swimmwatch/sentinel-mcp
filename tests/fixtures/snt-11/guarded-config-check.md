@@ -1,0 +1,131 @@
+# SNT-11 application declaration check
+
+This is a manual, offline check of Sentinel's [application fragment](../../../compose.yaml) against the [clarified 02 checklist](../../../.scratch/snt-11/issues/02-synthetic-stand-controls.md#sentinel-conformance-checklist-for-0304). The seams are Compose's resolved `core` model and the previously observed no-network image/stdio process. This is not a procedure for starting services, checking a provider, testing traffic, or deploying.
+
+## Verify the evidence inputs
+
+1. Use a clean Task checkout and the existing Bash, Git, Compose, Node and SHA-256 tooling. Record the revision and Compose version. Read the tracked `compose.yaml` before rendering: it must be only the local Sentinel declaration, with no includes, external files or provider definition. Do not substitute any installation files, environment files, private settings or the [historical stand](stand/README.md).
+2. Set `QA03` to the approved, durable `.local/qa/snt-11/03-ordinary-readiness` receipt directory, outside the ticket worktree. Verify its checksums and all 14 build inputs with the commands below. The checksum list is itself pinned in the [resolved 03 receipt](../../../.scratch/snt-11/issues/03-guarded-core-start.md#current-image-and-ordinary-readiness-verification). Also review the input allowlist, build recipe and receipt; the list must still cover every build input. If evidence is absent or damaged, or inputs differ, report reuse as blocked. Do not assume that equal source plus a new build yields the same digest, or substitute 01, the Node base, an exporter config digest, a tag or packaged-module checks.
+3. Use the reviewed `verified-ref` separately as the source for `SENTINEL_IMAGE_DIGEST` (64 lowercase hex characters, without `sha256:`). The assertion below compares the resolved full reference to the independent, exact manifest documented by 03. A syntactically valid different value can parse; it must fail the assertion. This does not look up or establish current image availability.
+
+```bash
+set -euo pipefail
+list=normal-build.zOwd7gI4/build-inputs.sha256
+(cd "${QA03:?}" && sha256sum --strict -c SHA256SUMS)
+printf '%s  %s\n' a6e59133ff41788abed0b2d67b958c369c83dedcbce2b3a2312ded449878f2a9 "$list" |
+  (cd "$QA03" && sha256sum --strict -c -)
+test "$(wc -l < "$QA03/$list")" -eq 14
+sha256sum --strict -c "$QA03/$list"
+IFS= read -r reviewed_ref < "$QA03/verified-ref"
+export SENTINEL_IMAGE_DIGEST="${reviewed_ref#sentinel-mcp@sha256:}"
+```
+
+## Compare the resolved model
+
+Run the following in a Bash subshell from the checkout root after the evidence checks. Set `QA_RUN` to a new, owned attempt directory under `.local/qa/snt-11/`, and retain sanitized status output there. The expected JSON normalization below is for Compose `2.40.3+ds1-0ubuntu1`. If a different version normalizes differently, report the mismatch and review it; do not broaden the expected application settings. The input named `vpn` is inert parser data with no healthcheck. Its service name satisfies resolution only; it is not the approved provider and cannot test health or policy.
+
+```bash
+(
+  set -euo pipefail
+  root=$(pwd -P)
+  qa=$(realpath "${QA_RUN:?}")
+  [[ "$qa" == "$root"/.local/qa/snt-11/* && -d "$qa" ]]
+  [[ ${SENTINEL_IMAGE_DIGEST:-} =~ ^[0-9a-f]{64}$ ]]
+  scratch=$(mktemp -d "$qa/parser.XXXXXXXX")
+  trap '[[ $(realpath -- "$scratch") == "$scratch" && -d "$scratch" && ! -L "$scratch" ]] && rm -r -- "$scratch" || exit 1' EXIT
+  docker_bin=$(type -P docker)
+  printf 'services:\n  vpn:\n    image: parse-only\n    pull_policy: never\n    network_mode: none\n' > "$scratch/parser.yaml"
+  printf 'services:\n  unrelated:\n    image: parse-only\n    pull_policy: never\n    network_mode: none\n' > "$scratch/wrong-owner.yaml"
+
+  render() {
+    local case_id=$1 digest=$2 rc=0
+    shift 2
+    local -a input=()
+    if [[ $digest != absent ]]; then input=("SENTINEL_IMAGE_DIGEST=$digest"); fi
+    env -i "${input[@]}" PATH="$PATH" HOME="$scratch" DOCKER_CONFIG="$scratch" \
+      "$docker_bin" compose --env-file /dev/null --project-directory "$scratch" -p sentinel-04 \
+      "$@" -f "$root/compose.yaml" config --format json \
+      > "$scratch/$case_id.json" 2> "$scratch/$case_id.err" || rc=$?
+    printf '%s: Compose exit %s\n' "$case_id" "$rc"
+    return "$rc"
+  }
+
+  assert_model() {
+    local rc=0
+    node --input-type=module - "$scratch/$1.json" <<'JS' || rc=$?
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+
+let model;
+try {
+  model = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+} catch {
+  process.exit(2);
+}
+const expectedImage = 'sentinel-mcp@sha256:f4c0e708ebb31adb32f24eb2d9b06d6b3ada70f20d87488806b94189b3875d83';
+const expectedCore = {
+  pull_policy: 'never', stdin_open: true, command: null, entrypoint: null,
+  user: '1000:1000', read_only: true, cap_drop: ['ALL'],
+  security_opt: ['no-new-privileges:true'], mem_limit: '268435456', cpus: 0.5,
+  pids_limit: 64, restart: 'no', network_mode: 'service:vpn',
+  depends_on: { vpn: { condition: 'service_healthy', required: true } },
+};
+const { image, ...settings } = model?.services?.core ?? {};
+if (!isDeepStrictEqual(Object.keys(model ?? {}).sort(), ['name', 'services']) ||
+    !isDeepStrictEqual(Object.keys(model.services ?? {}).sort(), ['core', 'vpn']) ||
+    !isDeepStrictEqual(settings, expectedCore) ||
+    !/^sentinel-mcp@sha256:[0-9a-f]{64}$/.test(image)) process.exit(2);
+if (image !== expectedImage) process.exitCode = 1;
+JS
+    printf '%s: model comparison exit %s\n' "$1" "$rc"
+    return "$rc"
+  }
+
+  reject() {
+    local case_id=$1 digest=$2 expected_error=$3 rc=0
+    shift 3
+    render "$case_id" "$digest" "$@" || rc=$?
+    (test "$rc" -eq 1 && test ! -s "$scratch/$case_id.json" &&
+      grep -Fq "$expected_error" "$scratch/$case_id.err") || return 1
+    printf '%s: no model and expected diagnostic\n' "$case_id"
+  }
+
+  parser=(-f "$scratch/parser.yaml")
+  digest=$SENTINEL_IMAGE_DIGEST
+  render exact "$digest" "${parser[@]}"
+  assert_model exact
+  render repeat "$digest" "${parser[@]}"
+  assert_model repeat
+  cmp -s "$scratch/exact.json" "$scratch/repeat.json"
+  printf 'repeat: byte comparison exit 0\n'
+
+  reject absent-owner "$digest" 'depends on undefined service "vpn"'
+  reject wrong-owner "$digest" 'depends on undefined service "vpn"' -f "$scratch/wrong-owner.yaml"
+  reject absent-digest absent 'required variable SENTINEL_IMAGE_DIGEST is missing a value' "${parser[@]}"
+  reject empty-digest '' 'required variable SENTINEL_IMAGE_DIGEST is missing a value' "${parser[@]}"
+
+  printf -v wrong '%064d' 0
+  render wrong-digest "$wrong" "${parser[@]}"
+  rc=0
+  assert_model wrong-digest || rc=$?
+  test "$rc" -eq 1
+)
+```
+
+An exact match requires non-root `1000:1000`, read-only root, all capabilities dropped, and no new privileges. It allows no extra fields (including privileged mode, added capabilities, devices, mounts or a Docker socket, published ports, alternate attachments, DNS overrides or an application healthcheck). The declared ceilings are 256 MiB, 0.5 CPU and 64 processes. Stdin is open; no TTY, command or entry point replaces the image's stdio behavior. There is no build, pull or restart fallback.
+
+The only attachment is `service:vpn`. The required `service_healthy` edge makes the approved provider's ordinary readiness a condition of starting `core`, without a fallback for an unready provider or a second readiness signal. Normal Compose shutdown reverses that dependency: `core` before `vpn`. These are model conclusions, not observed provider readiness, actual unready behavior or stop order. A mismatch in Sentinel's declarations fails the check; report it as a bounded 03 follow-up, not a local workaround, different provider, or policy change.
+
+## Record the result
+
+Use a row per check: criterion, source and tested revision; evidence kind; expected outcome; actual outcome and exit (or `not run`); sanitized receipt reference. Keep these rows distinct:
+
+| Check                          | Expected result and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Evidence and build-input match | Checksum-list, 14 input and exact manifest comparisons succeed (`0`). A mismatch or missing evidence blocks reuse.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Resolved app model             | Both renders and exact comparisons succeed (`0`), with equal model bytes. Missing/wrong service and absent/empty digest are parser refusals (`1`, no model). A valid but wrong digest parses (`0`) and the comparison refuses it (`1`). Neither render nor refusal runs a service.                                                                                                                                                                                                                                                   |
+| Reused 03 no-network stdio     | For the hash-matched image only: non-root Node and MCP identity/capabilities, protocol-only stdout, sanitized diagnostics, EOF and `SIGTERM` with input still open (`0` each); invalid argument and setting (`2` and `1`). Cite the [03 observation](../../../.scratch/snt-11/issues/03-guarded-core-start.md#current-image-and-ordinary-readiness-verification) with its tested tree and exits. Distinguish process shutdown from declared reverse service order. Do not build, pull, look up or run an image again for this check. |
+| Required local repository gate | Run `npm run check` with the existing locked project tooling and record actual results, including unsuccessful attempts. See [required checks](../../../WORKFLOW.md#required-checks) for Git and conditional checks. Report hosted `required` CI as pending unless actually observed for the later PR; these local checks are not CI.                                                                                                                                                                                                |
+| Live outcomes and deployment   | `Not run` here: real provider compatibility and health, actual start/stop order, effective runtime restrictions, live fail-closed behavior on peer/route/network loss and safe replacement. Denial of direct IPv4, IPv6 and UDP/TCP DNS, and the provider-only encrypted peer exception, are confidentiality requirements, not packet observations. No tunnel behavior, live sizing or safe deployment acceptance is inferred. SNT-12's live and deployment gate remains pending.                                                    |
+
+Record the owned attempt before running. Only the inert parser files and their model output are disposable; remove those after recording the statuses. Preserve sanitized expected/actual results, commands and exits (including failures) in Task QA and verify copies by hash. Clean only owned generated resources. No app, provider, container, endpoint or listener is created by the model check.
