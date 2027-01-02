@@ -84,14 +84,17 @@ function primaryStorageFailure(error: unknown): StorageError | undefined {
 }
 
 function failureFields(error: unknown, revocation: boolean) {
+  const cleanup = error instanceof CleanupError;
+  const baseReason = cleanup || error instanceof StorageError ? error.code : 'internal_error';
+  if (!revocation) return { reason: baseReason };
+
   if (error instanceof CommittedRevocationCleanupError) {
     return { reason: 'cleanup_failed', outcome: 'committed' };
   }
 
   const primary = primaryStorageFailure(error);
-  const cleanup = error instanceof CleanupError;
-  const reason = primary?.code ?? (cleanup ? error.code : 'internal_error');
-  const outcome = revocation && primary instanceof StorageWriteError ? primary.outcome : undefined;
+  const reason = primary?.code ?? baseReason;
+  const outcome = primary instanceof StorageWriteError ? primary.outcome : undefined;
 
   return { reason, ...(cleanup && primary && { cleanup_failed: true }), ...(outcome && { outcome }) };
 }

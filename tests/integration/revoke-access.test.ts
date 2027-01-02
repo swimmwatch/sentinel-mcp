@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { JWTPayload } from 'jose';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
-import { probeFreePorts, start } from '@tests/helpers/http-command.js';
+import { configuration, probeFreePorts, start } from '@tests/helpers/http-command.js';
 import { discover, exchange, startProvider } from '@tests/helpers/http-provider.js';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 
@@ -156,8 +156,13 @@ function loseCloseConfirmation(path: string, armed: () => boolean) {
   return { restore: () => spy.mockRestore(), count: () => affected };
 }
 
-test('revocation preserves the primary storage refusal when partial-open cleanup also fails', async () => {
+test.each([
+  { action: 'revoke-access', reason: 'storage_unusable', cleanup: true },
+  { action: '--http', reason: 'cleanup_failed', cleanup: undefined },
+])('$action reports its own failure fields when partial-open cleanup also fails', async (entry) => {
   const path = selection();
+  const ports = await probeFreePorts();
+  const env = entry.action === '--http' ? configuration(ports, path) : { SENTINEL_MCP_DATABASE_PATH: path };
   seed(path);
   const nativeExec = nativeExecutor();
   let openedPartially = false;
@@ -173,14 +178,11 @@ test('revocation preserves the primary storage refusal when partial-open cleanup
   });
   const close = loseCloseConfirmation(path, () => openedPartially);
   try {
-    const { code, protocol, diagnostics } = await revoke(path);
+    const { code, protocol, diagnostics } = await start([entry.action], env).result;
     expect([code, protocol]).toEqual([1, '']);
-    const diagnostic: unknown = JSON.parse(diagnostics);
-    expect(diagnostic).toMatchObject({
-      event: 'cli.failed',
-      reason: 'storage_unusable',
-      cleanup_failed: true,
-    });
+    const diagnostic = JSON.parse(diagnostics) as Record<string, unknown>;
+    expect(diagnostic).toMatchObject({ event: 'cli.failed', reason: entry.reason });
+    expect(diagnostic.cleanup_failed).toBe(entry.cleanup);
     expect(diagnostic).not.toHaveProperty('outcome');
     const markers = [basename(path), 'INVALID_FIXTURE', closeFailureMarker, closeCauseMarker];
     expect(markers.some((marker) => diagnostics.includes(marker))).toBe(false);
@@ -190,6 +192,7 @@ test('revocation preserves the primary storage refusal when partial-open cleanup
     open.mockRestore();
   }
   expect(inspect(path)).toEqual(unrevoked);
+  await probeFreePorts(ports);
 });
 
 function interceptRevocationCommit(path: string, fault: 'constraint' | 'lost-confirmation' | (() => void)) {
