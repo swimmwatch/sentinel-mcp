@@ -17,7 +17,7 @@ The current server offers default stdio and opt-in owner-only HTTP on loopback, 
 | Cancelling one request does not damage shared state.                            | Cancel one of two concurrent calls. The other completes.                                                      | Open: no tools                                                       |
 | Errors returned to the client contain no secrets.                               | Force a startup failure with a synthetic credential. The marker appears in no result, log or diagnostic tool. | Partly: arguments, configuration and malformed input. Tools are open |
 | Liveness and readiness are separate facts.                                      | Stop HTTP with an admitted exchange held. Liveness stays available while readiness falls during the drain.    | Covered for local HTTP; no downstream health checks                  |
-| Version checks evaluate the complete declared range.                            | Test versions just inside and just outside `engines.node`.                                                    | Open: no version check                                               |
+| Version checks evaluate the complete declared range.                            | Test versions just inside and just outside `engines.node`.                                                    | Covered for package metadata; synthetic version comparisons          |
 
 ## Adding behavior
 
@@ -38,6 +38,7 @@ The HTTP transport is a prerequisite for eventual event delivery to Dot; it does
 | Bound the request body to 1 MiB at both adapter and SDK.                                                                                                | Accept an exact-size discovery and refuse excess with `413`, including ordinary delivery without a declared length.                                                                                   |
 | Count at most 16 active `/mcp` exchanges, including initialization; release the slot when the exchange ends. This is not a session limit.               | Hold 16 ordinary discoveries and refuse the next one. Confirm a subsequent exchange can use a released slot after completion, refusal, cancellation or disconnect. Metadata and health stay separate. |
 | On stop, close admission first and finish or end existing work within one five-second cleanup budget. Pending listener rollback uses the same deadline. | Observe readiness fall while an admitted exchange drains. Check forced cleanup, pending-bind cancellation, redacted failure reporting and reuse of owned ports.                                       |
+| HTTP owns one explicitly selected private SQLite database.                                                                                              | Start the packaged command with a temporary store. A competing start fails safely; after stop it can reopen the store. A refusal never discloses the configured path.                                 |
 
 ## Watcher runs
 
