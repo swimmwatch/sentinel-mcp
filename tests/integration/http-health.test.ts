@@ -1,11 +1,14 @@
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { createServer, type Server } from 'node:net';
+import { join } from 'node:path';
 import process from 'node:process';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
 import { runCommand } from '@/command.js';
+import { openSubscriptionDatabase } from '@/subscription-database.js';
+import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
 
 const loopback = '127.0.0.1';
@@ -86,6 +89,7 @@ function configuration(ports: Ports): NodeJS.ProcessEnv {
     SENTINEL_MCP_HTTP_JWKS_URL: 'https://issuer.example.test/jwks',
     SENTINEL_MCP_HTTP_SCOPE: 'sentinel:read',
     SENTINEL_MCP_HTTP_OWNER_SUBJECT: 'synthetic-owner',
+    SENTINEL_MCP_DATABASE_PATH: join(temporaryWorkspace(), 'synthetic-state.sqlite'),
   };
 }
 
@@ -143,8 +147,8 @@ function send(
   });
 }
 
-async function verifyRestart(ports: Ports): Promise<void> {
-  const command = start(['--http'], configuration(ports));
+async function verifyRestart(ports: Ports, env: NodeJS.ProcessEnv): Promise<void> {
+  const command = start(['--http'], env);
   await command.running();
   expect((await send(ports.health, '/healthz')).status).toBe(200);
   command.stop.abort();
@@ -224,6 +228,9 @@ test.each([
   { field: 'SENTINEL_MCP_HTTP_JWKS_URL', value: 'https://issuer.example.test/jwks#marker' },
   { field: 'SENTINEL_MCP_HTTP_SCOPE', value: 'sentinel:read sentinel:write' },
   { field: 'SENTINEL_MCP_HTTP_OWNER_SUBJECT', value: undefined },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: '' },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: ':memory:' },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: 'file:synthetic-memory?mode=memory' },
 ])('rejects invalid or missing $field without binding', async ({ field, value }) => {
   const ports = await probeFreePorts();
   const result = await start(['--http'], { ...configuration(ports), [field]: value }).result;
@@ -265,16 +272,17 @@ test.each(['mcp', 'health'] as const)(
   'a failed bind on %s rolls back and a later start reuses both ports',
   async (port) => {
     const ports = await probeFreePorts();
+    const env = configuration(ports);
     const blocker = await reservePort(ports[port]);
     try {
-      const result = await start(['--http'], configuration(ports)).result;
+      const result = await start(['--http'], env).result;
       expect(result).toMatchObject({ code: 1, protocol: '' });
       expect(JSON.parse(result.diagnostics)).toMatchObject({ event: 'cli.failed', reason: 'internal_error' });
     } finally {
       await blocker.release();
     }
     await probeFreePorts(ports);
-    await verifyRestart(ports);
+    await verifyRestart(ports, env);
   },
 );
 
@@ -282,16 +290,50 @@ test.each(['mcp', 'health'] as const)(
   'a stop during startup with %s occupied permits a later start',
   async (port) => {
     const ports = await probeFreePorts();
+    const env = configuration(ports);
     const blocker = await reservePort(ports[port]);
     try {
       // Cancel while the first listen is pending, before startup can report any bind result.
-      const command = start(['--http'], configuration(ports));
+      const command = start(['--http'], env);
       command.stop.abort();
       expect(await command.result).toEqual({ code: 0, protocol: '', diagnostics: '' });
     } finally {
       await blocker.release();
     }
     await probeFreePorts(ports);
-    await verifyRestart(ports);
+    await verifyRestart(ports, env);
   },
 );
+
+test('the exclusive store uses WAL/FULL and does not acknowledge a failed write', () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    const modes = store.write((database) => [
+      database.prepare('PRAGMA locking_mode').get()?.locking_mode,
+      database.prepare('PRAGMA journal_mode').get()?.journal_mode,
+      database.prepare('PRAGMA synchronous').get()?.synchronous,
+    ]);
+    expect(modes).toEqual(['exclusive', 'wal', 2]);
+    store.write((database) => {
+      database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1)');
+    });
+    expect(() =>
+      store.write((database) => {
+        database.exec('INSERT INTO fixture VALUES (2); INSERT INTO fixture VALUES (1)');
+      }),
+    ).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+    expect(() => store.write(() => undefined)).toThrow('storage_write_failed');
+  } finally {
+    store.close();
+    store.close();
+  }
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    const rows = reopened.write((database) => database.prepare('SELECT id FROM fixture').all());
+    expect(rows).toEqual([{ id: 1 }]);
+  } finally {
+    reopened.close();
+  }
+});

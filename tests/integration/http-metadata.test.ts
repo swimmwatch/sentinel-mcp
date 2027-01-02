@@ -1,11 +1,13 @@
 import { once } from 'node:events';
 import { type OutgoingHttpHeaders, request, type RequestOptions } from 'node:http';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
 import { runCommand } from '@/command.js';
 import { discoverRequest } from '@tests/helpers/protocol.js';
+import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 
 const loopback = '127.0.0.1';
 const requestTimeoutMs = 3000;
@@ -58,6 +60,7 @@ async function start() {
       SENTINEL_MCP_HTTP_JWKS_URL: 'https://issuer.example.test/jwks',
       SENTINEL_MCP_HTTP_SCOPE: 'sentinel:read',
       SENTINEL_MCP_HTTP_OWNER_SUBJECT: 'synthetic-owner',
+      SENTINEL_MCP_DATABASE_PATH: join(temporaryWorkspace(), 'synthetic-state.sqlite'),
     },
     signal: stop.signal,
     stdin: stdin as unknown as NodeJS.ReadStream,

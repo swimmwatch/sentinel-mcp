@@ -1,6 +1,8 @@
+import { isAbsolute, parse, sep } from 'node:path';
 import { type LogLevel, logLevels } from '#src/logger';
 
 export const logLevelVariable = 'SENTINEL_MCP_LOG_LEVEL';
+const databasePathVariable = 'SENTINEL_MCP_DATABASE_PATH';
 export const httpVariables = {
   mcpPort: 'SENTINEL_MCP_HTTP_PORT',
   healthPort: 'SENTINEL_MCP_HEALTH_PORT',
@@ -11,6 +13,7 @@ export const httpVariables = {
   jwksUrl: 'SENTINEL_MCP_HTTP_JWKS_URL',
   scope: 'SENTINEL_MCP_HTTP_SCOPE',
   ownerSubject: 'SENTINEL_MCP_HTTP_OWNER_SUBJECT',
+  databasePath: databasePathVariable,
 } as const;
 
 export interface Configuration {
@@ -27,6 +30,7 @@ export interface HttpConfiguration {
   readonly jwksUrl: string;
   readonly scope: string;
   readonly ownerSubject: string;
+  readonly databasePath: string;
 }
 
 /** Names the rejected setting without repeating its value. */
@@ -65,6 +69,20 @@ function readRequired(env: NodeJS.ProcessEnv, field: string): string {
     throw new ConfigurationError(field, 'nonempty without surrounding whitespace or control characters');
   }
   return raw;
+}
+
+/** Require an explicit file path, not a SQLite URI, memory database, or relative location. */
+export function readDatabasePath(env: NodeJS.ProcessEnv): string {
+  const path = readRequired(env, databasePathVariable);
+  const { root, base } = parse(path);
+  const notFile = base === '' || base === '.' || base === '..' || path.endsWith(sep) || path.endsWith('/');
+  const hasDrive = /^[a-z]:[\\/]$/iu.test(root);
+  const hasAlternateStream = path.includes(':', root.length);
+  const nonlocalWindowsPath = sep === '\\' && (!hasDrive || hasAlternateStream);
+  if (!isAbsolute(path) || notFile || nonlocalWindowsPath) {
+    throw new ConfigurationError(databasePathVariable, 'an absolute local file path');
+  }
+  return path;
 }
 
 function readPort(env: NodeJS.ProcessEnv, field: string): number {
@@ -158,5 +176,6 @@ export function readHttpConfiguration(env: NodeJS.ProcessEnv): HttpConfiguration
     jwksUrl: readHttpUrl(env, jwksUrl),
     scope: requiredScope,
     ownerSubject: readRequired(env, ownerSubject),
+    databasePath: readDatabasePath(env),
   };
 }

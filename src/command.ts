@@ -14,6 +14,7 @@ import { createLogger, logLevels } from '#src/logger';
 import { metadata } from '#src/metadata';
 import { CleanupError } from '#src/resources';
 import { serve } from '#src/server';
+import { StorageError } from '#src/subscription-database';
 
 export interface CommandContext {
   readonly args: readonly string[];
@@ -44,6 +45,7 @@ Required with --http:
   ${httpVariables.resource}: the resource URL ending in /mcp.
   ${httpVariables.issuer} and ${httpVariables.jwksUrl}: trusted issuer and signing-key URLs.
   ${httpVariables.scope} and ${httpVariables.ownerSubject}: required scope and exact owner subject.
+  ${httpVariables.databasePath}: absolute path to a SQLite file in a private local directory.
 `;
 
 function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'stdio' | 'version' {
@@ -63,7 +65,7 @@ function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'st
 }
 
 function failureReason(error: unknown): string {
-  return error instanceof CleanupError ? error.code : 'internal_error';
+  return error instanceof CleanupError || error instanceof StorageError ? error.code : 'internal_error';
 }
 
 /** Run the command line and return the process exit code. */

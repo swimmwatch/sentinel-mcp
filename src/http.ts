@@ -5,6 +5,7 @@ import { createHttpBoundary } from '#src/http-boundary';
 import { createHttpMcp } from '#src/http-mcp';
 import type { Log } from '#src/logger';
 import { type ResourceScope, withResources } from '#src/resources';
+import { openSubscriptionDatabase } from '#src/subscription-database';
 
 const component = 'http';
 const loopback = '127.0.0.1';
@@ -92,17 +93,26 @@ function createHealth(isReady: () => boolean): RequestListener {
   };
 }
 
-/** Host both loopback listeners in a single resource scope. */
+/** Host both loopback listeners and the private store in a single resource scope. */
 export async function serveHttp({ configuration, log, signal }: HttpOptions): Promise<void> {
   const startedAt = performance.now();
   const stop = Promise.withResolvers<void>();
   const onStop = () => stop.resolve();
   let bound = false;
-  const isReady = () => bound && !signal.aborted;
+  let store: ReturnType<typeof openSubscriptionDatabase> | undefined;
+  const isReady = () => {
+    const storageReady = store?.isReady() ?? false;
+    return bound && !signal.aborted && storageReady;
+  };
   signal.addEventListener('abort', onStop, { once: true });
 
   try {
     await withResources(signal, cleanupTimeoutMs, async (scope) => {
+      // Acquire first so the store outlives the listeners and MCP handler during the drain.
+      await scope.acquire(() => {
+        store = openSubscriptionDatabase(configuration.databasePath);
+        return store.close;
+      });
       let dispatch: ReturnType<typeof createHttpMcp>['dispatch'] | undefined;
       await scope.acquire(() => {
         const mcp = createHttpMcp(configuration, log);
