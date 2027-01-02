@@ -8,6 +8,9 @@
 !src/command.ts
 !src/configuration.ts
 !src/events.ts
+!src/http-boundary.ts
+!src/http-mcp.ts
+!src/http.ts
 !src/logger.ts
 !src/metadata.ts
 !src/resources.ts
