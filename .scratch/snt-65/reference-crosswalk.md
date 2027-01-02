@@ -174,7 +174,7 @@ SNT-12 and the milestone-wide SNT-18 audit keep their separate roles. No depende
 [P21]: ../../docs/technical-design.md#9-tools
 [P22]: ../../docs/agents/workflow/refactoring-checklist.md
 [P23]: ../../src/mcp/http/run-http.ts
-[P24]: ../../src/resources.ts
+[P24]: ../../src/lifecycle/resources.ts
 [P25]: ../../.github/workflows/ci.yml
 [P26]: ../../GLOSSARY.md
 [P27]: ../../tests/README.md
