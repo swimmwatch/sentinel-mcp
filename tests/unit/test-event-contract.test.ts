@@ -6,7 +6,7 @@ const envelope = {
   eventId: 'abcd'.repeat(16),
   name: 'server.test',
   timestamp: '2027-01-15T08:00:00.000Z',
-  data: { summary: 'Synthetic summary' },
+  data: { summary: 'Test Event recorded.' },
   cursor: null,
 };
 
