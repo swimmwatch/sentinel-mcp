@@ -1,6 +1,6 @@
 import { revokeAccess } from '#src/access/revoke-access';
 import type { Log } from '#src/diagnostics/logger';
-import { withResources } from '#src/lifecycle/resources';
+import { CleanupError, withResources } from '#src/lifecycle/resources';
 import { serveHttp } from '#src/mcp/http/run-http';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { runStdio, type StdioStreams } from '#src/mcp/stdio/run-stdio';
@@ -13,18 +13,33 @@ type Mode =
 
 const cleanupTimeoutMs = 5000;
 
-function runRevocation(databasePath: string, signal: AbortSignal): Promise<void> {
-  return withResources(signal, cleanupTimeoutMs, async ({ acquire }) => {
-    let store: ReturnType<typeof openSubscriptionDatabase> | undefined;
-    await acquire(() => {
-      store = openSubscriptionDatabase(databasePath, 'existing');
+/** A confirmed revocation whose resource cleanup failed. */
+export class CommittedRevocationCleanupError extends Error {
+  constructor(cleanup: CleanupError) {
+    super('Resource cleanup failed after revocation commit', { cause: cleanup });
+  }
+}
 
-      return store.close;
+async function runRevocation(databasePath: string, signal: AbortSignal): Promise<void> {
+  let committed = false;
+  try {
+    await withResources(signal, cleanupTimeoutMs, async ({ acquire }) => {
+      let store: ReturnType<typeof openSubscriptionDatabase> | undefined;
+      await acquire(() => {
+        store = openSubscriptionDatabase(databasePath, 'existing');
+
+        return store.close;
+      });
+      if (!store) throw new Error('Revocation store was not acquired');
+
+      revokeAccess(store, signal);
+      committed = true;
     });
-    if (!store) throw new Error('Revocation store was not acquired');
+  } catch (error) {
+    if (committed && error instanceof CleanupError) throw new CommittedRevocationCleanupError(error);
 
-    revokeAccess(store, signal);
-  });
+    throw error;
+  }
 }
 
 export function run(mode: Mode, log: Log, signal: AbortSignal): Promise<void> {
