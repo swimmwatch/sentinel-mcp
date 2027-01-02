@@ -124,6 +124,11 @@ export default defineConfig([
     },
   },
   {
+    // Node 24.15 promotes SQLite to release candidate; the pinned rule still marks its module experimental.
+    files: ['src/subscription-database.ts'],
+    rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
+  },
+  {
     // The entry point owns the process: it hands the streams over and enforces the exit.
     files: ['src/cli.ts'],
     rules: {

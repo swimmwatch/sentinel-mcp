@@ -8,6 +8,8 @@
 | `scripts/` | Node.js, development dependencies, other scripts                           | Packages that `package.json` does not declare                       |
 | `tests/`   | Everything above. Distribution tests use the packed module, not the source | Packages that `package.json` does not declare                       |
 
+The subscription database owner is the only module that imports `node:sqlite`. SQLite is a release candidate on the declared Node.js range, but the pinned compatibility rule still marks the module itself experimental. The lint configuration exempts only that module reference in the database owner. The rule still checks individual APIs and remains unchanged elsewhere; the import policy test covers both boundaries. This does not change the execution ban.
+
 ## No code execution in the host
 
 Watcher scripts are untrusted, and the isolation boundary has not been chosen. Until it is, lint rejects these in `src/`:

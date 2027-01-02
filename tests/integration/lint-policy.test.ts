@@ -13,6 +13,7 @@ async function violatedRules(filePath: string, code: string): Promise<(string | 
 test.each([
   ['src/probe.ts', "import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n"],
   ['src/nested/probe.ts', "import { value } from '#src/logger';\nexport const copy = value;\n"],
+  ['src/subscription-database.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
@@ -40,6 +41,13 @@ test.each([
 ])('rejects importing %s from runtime code', async (specifier, rule) => {
   const code = `import { value } from '${specifier}';\nexport const copy = value;\n`;
   expect(await violatedRules('src/nested/probe.ts', code)).toContain(rule);
+});
+
+test.each([
+  ['src/probe.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['src/subscription-database.ts', "export { Database } from 'node:sqlite';\n"],
+])('keeps Node.js built-in compatibility checks outside the precise SQLite exception', async (file, code) => {
+  expect(await violatedRules(file, code)).toContain('n/no-unsupported-features/node-builtins');
 });
 
 test('keeps the execution ban in the entry point', async () => {
