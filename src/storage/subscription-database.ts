@@ -517,6 +517,35 @@ function createWriteScope(database: DatabaseSync) {
 
 type WriteAccess = ReturnType<typeof createWriteScope>['access'];
 
+const cutoffQuery = 'SELECT singleton, access_revoked_at_sec FROM main.subscription_state';
+
+function isCutoffSecond(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readCutoff(rows: readonly Readonly<Record<string, unknown>>[]): number | null {
+  const [state] = rows;
+  if (rows.length !== 1 || state?.singleton !== 1) throw new StorageError('storage_unusable');
+
+  const cutoff = state.access_revoked_at_sec;
+  if (cutoff === null) return null;
+
+  if (!isCutoffSecond(cutoff)) throw new StorageError('storage_unusable');
+
+  return cutoff;
+}
+
+function revokeSubscriptions(access: WriteAccess, cutoffSeconds: number): void {
+  if (!isCutoffSecond(cutoffSeconds)) throw new StorageError('storage_write_failed');
+
+  if (supportedVersion(access.all) !== currentVersion) throw new StorageError('storage_unusable');
+
+  const previous = readCutoff(access.all(cutoffQuery));
+  const cutoff = Math.max(previous ?? cutoffSeconds, cutoffSeconds);
+  access.run('UPDATE main.subscription_state SET access_revoked_at_sec = ? WHERE singleton = 1', cutoff);
+  access.run('DELETE FROM main.subscriptions');
+}
+
 function requireSynchronousResult(result: unknown): void {
   const isObject = typeof result === 'object' && result !== null;
   const canHaveThen = isObject || typeof result === 'function';
@@ -561,26 +590,41 @@ export function openSubscriptionDatabase(selection: string, mode: OpenMode = 'st
     }
   }
 
+  function write<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
+    if (!ready || writeScopeActive) {
+      throw new StorageWriteError('not_committed', new Error('Storage write scope is unavailable'));
+    }
+
+    try {
+      if (isAsyncFunction(mutate)) {
+        throw new StorageWriteError(
+          'not_committed',
+          new TypeError('Storage writes must complete synchronously'),
+        );
+      }
+
+      return transact(database, () => writeInScope(mutate));
+    } catch (error) {
+      ready = false;
+      throw error;
+    }
+  }
+
   return {
     isReady: () => ready,
-    write<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
-      if (!ready || writeScopeActive) {
-        throw new StorageWriteError('not_committed', new Error('Storage write scope is unavailable'));
-      }
+    write,
+    readAccessCutoff: (): number | null => {
+      if (!ready || writeScopeActive) throw new StorageError('storage_unusable');
 
       try {
-        if (isAsyncFunction(mutate)) {
-          throw new StorageWriteError(
-            'not_committed',
-            new TypeError('Storage writes must complete synchronously'),
-          );
-        }
-
-        return transact(database, () => writeInScope(mutate));
+        return readCutoff(database.prepare(cutoffQuery).all());
       } catch (error) {
         ready = false;
-        throw error;
+        throw new StorageError('storage_unusable', error);
       }
+    },
+    revokeAccess(cutoffSeconds: number): void {
+      write((access) => revokeSubscriptions(access, cutoffSeconds));
     },
     close: () => {
       if (closed) return;

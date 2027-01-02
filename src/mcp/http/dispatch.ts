@@ -18,6 +18,7 @@ import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { mcpIdentity } from '#src/metadata';
 
 const maxRequestBodySize = 1024 * 1024;
+const millisecondsPerSecond = 1000;
 const protocolVersion = '2026-07-28';
 const publicRevisions = new Set([protocolVersion, ...SUPPORTED_PROTOCOL_VERSIONS]);
 const oversizedRequest = JSON.stringify({
@@ -153,18 +154,29 @@ async function authorizeWhileConnected(
   }
 }
 
+function issuedAfterCutoff(issuedAt: number | undefined, cutoff: number): boolean {
+  if (issuedAt === undefined) return false;
+
+  const issuedSecond = Math.floor(issuedAt);
+  const nowSecond = Math.floor(Date.now() / millisecondsPerSecond);
+
+  return Number.isSafeInteger(issuedSecond) && issuedSecond > cutoff && issuedSecond <= nowSecond;
+}
+
 /** Prepare the protected, stateless MCP dispatcher and its scoped close operation. */
 export function createHttpMcp(
   { issuer, jwksUrl, ownerSubject, resource, scope }: HttpConfiguration,
   log: Log,
+  readAccessCutoff: () => number | null,
 ) {
   const lifetime = new AbortController();
   const keys = createRemoteJWKSet(new URL(jwksUrl), {
     [customFetch]: (url, options) =>
       fetch(url, { ...options, signal: AbortSignal.any([options.signal, lifetime.signal]) }),
   });
-  const authorize = (request: Request, disconnected: Promise<undefined>) =>
-    requireBearerAuth({
+  const authorize = async (request: Request, disconnected: Promise<undefined>) => {
+    let issuedAt: number | undefined;
+    const auth = await requireBearerAuth({
       requiredScopes: [scope],
       verifier: {
         async verifyAccessToken(token) {
@@ -180,6 +192,7 @@ export function createHttpMcp(
             { issuer, audience: resource, subject: ownerSubject, requiredClaims: ['exp'] },
           );
           const { exp, scope: granted } = payload;
+          issuedAt = payload.iat;
 
           return {
             token,
@@ -190,6 +203,13 @@ export function createHttpMcp(
         },
       },
     })(request);
+    if (auth instanceof Response) return auth;
+
+    const cutoff = readAccessCutoff();
+    const admitted = cutoff === null || issuedAfterCutoff(issuedAt, cutoff);
+
+    return admitted ? auth : new Response(null, { status: 401 });
+  };
   const reportFailure = () => reportMcpError(log, true);
   const logger = {};
   const identity = { ...mcpIdentity };

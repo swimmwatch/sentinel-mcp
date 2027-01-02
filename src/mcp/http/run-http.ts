@@ -13,6 +13,7 @@ const cleanupTimeoutMs = 5000;
 interface HttpStorage {
   readonly isReady: () => boolean;
   readonly close: Release;
+  readonly readAccessCutoff: () => number | null;
 }
 
 interface HttpOptions {
@@ -128,7 +129,9 @@ export async function serveHttp({ configuration, log, openStorage, signal }: Htt
       });
       let dispatch: HttpMcpDispatch | undefined;
       await scope.acquire(() => {
-        const mcp = createHttpMcp(configuration, log);
+        if (!store) throw new Error('HTTP store was not acquired');
+
+        const mcp = createHttpMcp(configuration, log, store.readAccessCutoff);
         dispatch = mcp.dispatch;
 
         return mcp.close;
