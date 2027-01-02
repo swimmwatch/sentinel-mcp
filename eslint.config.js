@@ -135,6 +135,7 @@ export default defineConfig([
       'tests/integration/revoke-access.test.ts',
       'tests/integration/subscription-migrations.test.ts',
       'tests/integration/subscription-store.test.ts',
+      'tests/integration/test-event-recording.test.ts',
     ],
     rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
   },

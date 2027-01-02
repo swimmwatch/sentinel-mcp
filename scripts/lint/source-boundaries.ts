@@ -131,6 +131,8 @@ const roles = new Map<string, Role>([
       external: { 'node:path': 'value' },
     },
   ],
+  ['src/events/record-test-event', { rank: 1, local: { 'src/events/test-event': 'value' } }],
+  ['src/events/test-event', { rank: 0, external: { 'node:crypto': 'value' } }],
   ['src/forms/rules', { rank: 1, local: { 'src/forms/form': 'type' } }],
   [
     'src/mcp/http/admission',
@@ -197,6 +199,18 @@ const roles = new Map<string, Role>([
         'node:process': 'value',
         'node:sqlite': 'value',
         'node:util/types': 'value',
+      },
+    },
+  ],
+  [
+    'src/storage/test-event-operations',
+    {
+      rank: 4,
+      local: {
+        'src/events/record-test-event': 'type',
+        'src/storage/failure': 'value',
+        'src/storage/subscription-database': 'type',
+        'src/storage/subscription-operations': 'value',
       },
     },
   ],

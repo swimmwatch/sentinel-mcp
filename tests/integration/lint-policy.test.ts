@@ -167,6 +167,7 @@ test.each([
   [databaseOwner, "export { DatabaseSync } from 'node:sqlite';\n"],
   ['tests/integration/revoke-access.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['tests/integration/subscription-store.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/integration/test-event-recording.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
@@ -201,6 +202,7 @@ test.each([
   [databaseOwner, "export { Database } from 'node:sqlite';\n"],
   ['tests/integration/revoke-access.test.ts', "export { Database } from 'node:sqlite';\n"],
   ['tests/integration/subscription-store.test.ts', "export { Database } from 'node:sqlite';\n"],
+  ['tests/integration/test-event-recording.test.ts', "export { Database } from 'node:sqlite';\n"],
 ])('keeps Node.js built-in compatibility checks outside the precise SQLite exception', async (file, code) => {
   expect(await violatedRules(file, code)).toContain('n/no-unsupported-features/node-builtins');
 });
@@ -332,6 +334,21 @@ test.each([
     'HTTP dispatch attaching its private Events module',
     'src/mcp/http/dispatch.ts',
     "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'the Event service using its technical definition',
+    'src/events/record-test-event.ts',
+    "export { createTestEvent } from '#src/events/test-event';\n",
+  ],
+  [
+    'the technical Event deriving an opaque Event ID',
+    'src/events/test-event.ts',
+    "export { createHash } from 'node:crypto';\n",
+  ],
+  [
+    'the Event storage adapter depending only on the port, scoped owner type, failures and subscription projection',
+    'src/storage/test-event-operations.ts',
+    "export type { TestEventRecordingPort } from '#src/events/record-test-event';\nexport type { openSubscriptionDatabase } from '#src/storage/subscription-database';\nexport { StorageWriteError } from '#src/storage/failure';\nexport { activeSubscriptionGenerations } from '#src/storage/subscription-operations';\n",
   ],
   ...['run-http', 'dispatch'].map((file): [string, string, string] => [
     `HTTP ${file} keeping the webhook store contract type-only`,
@@ -569,6 +586,51 @@ test.each([
     'the fieldless revocation operation importing Forms',
     'src/access/revoke-access.ts',
     "export * from '#src/forms/form';\n",
+  ],
+  [
+    'the Event service importing its concrete native adapter',
+    'src/events/record-test-event.ts',
+    "export { sqliteTestEventRecording } from '#src/storage/test-event-operations';\n",
+  ],
+  [
+    'the fieldless Event service importing Forms',
+    'src/events/record-test-event.ts',
+    "export { defineForm } from '#src/forms/form';\n",
+  ],
+  [
+    'the Event service importing the HTTP descriptor instead of the technical Event',
+    'src/events/record-test-event.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'the Event service directly importing the hash primitive owned by the technical Event',
+    'src/events/record-test-event.ts',
+    "export { createHash } from 'node:crypto';\n",
+  ],
+  [
+    'the Event storage adapter importing the concrete database opener instead of its type',
+    'src/storage/test-event-operations.ts',
+    "export { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the Event storage adapter taking a runtime dependency on the service instead of its port type',
+    'src/storage/test-event-operations.ts',
+    "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
+  ],
+  [
+    'the Event storage adapter reaching around the subscription selection owner',
+    'src/storage/test-event-operations.ts',
+    "export { subscriptionFrom } from '#src/storage/subscription-record';\n",
+  ],
+  [
+    'the Event storage adapter opening another SQLite connection',
+    'src/storage/test-event-operations.ts',
+    "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'stdio reaching the local Event service',
+    'src/mcp/stdio/run-stdio.ts',
+    "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
   ],
   ...formsCrossings.map(([filePath, specifier]): [string, string, string] => {
     const hashbang = filePath === 'src/cli.ts' ? '#!/usr/bin/env node\n' : '';

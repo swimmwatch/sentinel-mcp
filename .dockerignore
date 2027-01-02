@@ -10,6 +10,8 @@
 !src/command/run-command.ts
 !src/configuration/read.ts
 !src/diagnostics/logger.ts
+!src/events/record-test-event.ts
+!src/events/test-event.ts
 !src/forms/form.ts
 !src/forms/rules.ts
 !src/lifecycle/resources.ts
@@ -28,5 +30,6 @@
 !src/storage/subscription-migrations.ts
 !src/storage/subscription-operations.ts
 !src/storage/subscription-record.ts
+!src/storage/test-event-operations.ts
 !src/subscriptions/service.ts
 **/.env*
