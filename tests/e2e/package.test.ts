@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import process from 'node:process';
 import { createInterface, type Interface } from 'node:readline';
 import { text } from 'node:stream/consumers';
@@ -148,7 +148,11 @@ async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: n
   return { child, stdout, stderr, finish, stopping: () => observe(stopping.promise) };
 }
 
-function refusedHttp(env: NodeJS.ProcessEnv, reason: string, marker: string) {
+function refusedHttp(
+  env: NodeJS.ProcessEnv,
+  reason: 'invalid_configuration' | 'storage_busy' | 'storage_unusable',
+  marker: string,
+) {
   const result = spawnSync(process.execPath, [installed.entry, '--http'], {
     cwd: installed.consumer,
     env,
@@ -157,8 +161,16 @@ function refusedHttp(env: NodeJS.ProcessEnv, reason: string, marker: string) {
   });
   expect([result.status, result.signal, result.stdout === '']).toEqual([1, null, true]);
   expect(result.stderr.includes(marker)).toBe(false);
-  expect(result.stderr.includes('server.started')).toBe(false);
-  expect(result.stderr.includes(reason)).toBe(true);
+  const diagnostic: unknown = JSON.parse(result.stderr);
+  if (reason === 'invalid_configuration') {
+    expect(diagnostic).toMatchObject({
+      event: 'cli.configuration.rejected',
+      field: 'SENTINEL_MCP_DATABASE_PATH',
+      code: reason,
+    });
+  } else {
+    expect(diagnostic).toMatchObject({ event: 'cli.failed', reason });
+  }
 }
 
 test('packaged HTTP rejects missing and unusable database selections without listening', async () => {
@@ -217,7 +229,10 @@ test.skipIf(process.platform === 'win32')(
     const alias = join(dirname(parent), 'alias');
     symlinkSync(privateDirectory, alias, 'dir');
     refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: join(alias, marker) }, 'storage_unusable', marker);
+    const ambiguous = `${alias}${sep}..${sep}${marker}`;
+    refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: ambiguous }, 'storage_unusable', marker);
     expect(existsSync(path)).toBe(false);
+    expect(existsSync(env.SENTINEL_MCP_DATABASE_PATH)).toBe(false);
   },
 );
 

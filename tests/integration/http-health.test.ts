@@ -386,6 +386,30 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
   }
 });
 
+test.each(['COMMIT', 'SAVEPOINT fixture'])('the database owns transaction control: %s', (control) => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    store.write((access) => access.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY)'));
+    expect(() =>
+      store.write((access) => {
+        access.exec('INSERT INTO fixture VALUES (1)');
+        access.exec(control);
+      }),
+    ).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(reopened.write((access) => access.all('SELECT id FROM fixture'))).toEqual([]);
+  } finally {
+    reopened.close();
+  }
+});
+
 test('the store refuses a declared asynchronous write before invoking it', () => {
   const store = openSubscriptionDatabase(join(temporaryWorkspace(), 'synthetic-state.sqlite'));
   let invoked = false;

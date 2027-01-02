@@ -1,7 +1,7 @@
 import { closeSync, lstatSync, openSync, realpathSync, type Stats } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
-import { DatabaseSync } from 'node:sqlite';
+import { constants, DatabaseSync } from 'node:sqlite';
 import { isAsyncFunction, isPromise } from 'node:util/types';
 import { CleanupError } from '#src/lifecycle/resources';
 import { StorageError } from '#src/storage/failure';
@@ -13,6 +13,7 @@ const sticky = 0o1000;
 const sqliteBusy = 5;
 const sqliteLocked = 6;
 const sqlitePrimaryResultMask = 0xff;
+const transactionActions = new Set([constants.SQLITE_TRANSACTION, constants.SQLITE_SAVEPOINT]);
 
 function isPrivate(info: Stats, uid: number | undefined): boolean {
   // Node does not expose Windows ACLs; there the operator must provision the private directory.
@@ -48,10 +49,10 @@ function requireProtectedAncestors(directory: string, uid: number): void {
 }
 
 function prepareFile(selection: string): string {
-  const selectedDirectory = resolve(dirname(selection));
-  const directory = realpathSync(selectedDirectory);
-  const info = lstatSync(directory);
+  const selectedDirectory = dirname(selection);
   const uid = process.getuid?.();
+  const directory = realpathSync(uid === undefined ? resolve(selectedDirectory) : selectedDirectory);
+  const info = lstatSync(directory);
   const isDirectory = info.isDirectory();
   if (!isDirectory || !isPrivate(info, uid)) throw new StorageError('storage_unusable');
 
@@ -89,7 +90,7 @@ function openError(error: unknown): StorageError {
   return new StorageError('storage_unusable', error);
 }
 
-function openExclusive(selection: string): DatabaseSync {
+function openExclusive(selection: string, authorize: (action: number) => number): DatabaseSync {
   let database: DatabaseSync | undefined;
   try {
     database = new DatabaseSync(prepareFile(selection), { timeout: 0 });
@@ -101,6 +102,7 @@ function openExclusive(selection: string): DatabaseSync {
 
     // The locking pragma selects a mode, not a lock. A transaction acquires it before readiness.
     database.exec('PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT');
+    database.setAuthorizer(authorize);
 
     return database;
   } catch (error) {
@@ -163,20 +165,35 @@ function runMutation<T>(database: DatabaseSync, mutate: (access: WriteAccess) =>
 
 /** Open the sole connection. SQL mutations run synchronously and succeed only after commit. */
 export function openSubscriptionDatabase(selection: string) {
-  const database = openExclusive(selection);
+  let writeScopeActive = false;
+  // Only the owner issues transaction boundaries; ordinary statements remain available inside the scope.
+  const database = openExclusive(selection, (action) => {
+    const controlsTransaction = transactionActions.has(action);
+
+    return writeScopeActive && controlsTransaction ? constants.SQLITE_DENY : constants.SQLITE_OK;
+  });
   let ready = true;
   let closed = false;
+
+  function writeInScope<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
+    writeScopeActive = true;
+    try {
+      return runMutation(database, mutate);
+    } finally {
+      writeScopeActive = false;
+    }
+  }
 
   return {
     isReady: () => ready,
     write<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
-      if (!ready) throw new StorageError('storage_write_failed');
+      if (!ready || writeScopeActive) throw new StorageError('storage_write_failed');
 
       try {
         if (isAsyncFunction(mutate)) throw new TypeError('Storage writes must complete synchronously');
 
         database.exec('BEGIN IMMEDIATE');
-        const result = runMutation(database, mutate);
+        const result = writeInScope(mutate);
         database.exec('COMMIT');
 
         return result;
