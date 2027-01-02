@@ -4,7 +4,9 @@
 
 ## What exists
 
-[events.ts](../../src/events.ts) creates one registry for the process, and the server passes it to every connection. A client that uses protocol revision `2026-07-28` can list events, stream them or poll over stdio. No event type is registered yet, so the list is empty. Webhook delivery, and therefore Dot, is not available.
+The [stdio adapter](../../src/mcp/stdio/run-stdio.ts) creates one empty [Events registry](../../src/mcp/stdio/events.ts) for its connection. Stdio advertises Events on protocol revision `2026-07-28` and hides them from legacy clients. The list of event types is empty, so there is no production event type to subscribe to. HTTP does not attach the registry. Webhook delivery, and therefore Dot, is not available.
+
+The [in-memory Events tests](../../tests/integration/events.test.ts) use the same connection with a synthetic event type. They check matching, stable event identity, shutdown with an open subscription and diagnostics that omit event content. The synthetic type is not shipped.
 
 ## Defining and publishing an event
 
@@ -16,7 +18,7 @@
 - Send references and a short summary. Offer a tool that reads the details with its own access check. A webhook body may not exceed 256 KiB.
 - Treat watcher text as data. Never put instructions for the model into a payload.
 - A lost source, a restart or an unavailable script is not an event of the observed object. Report the gap as a gap.
-- Do not tie a process or a file to `onUnsubscribe`. SDK 2.6.0 does not call it for a polling client that disconnects. Own such resources through [withResources](../../src/resources.ts).
+- Do not tie a process or a file to `onUnsubscribe`. SDK 2.6.0 does not call it for a polling client that disconnects. Own such resources through [withResources](../../src/lifecycle/resources.ts).
 
 ## Reaching Dot
 

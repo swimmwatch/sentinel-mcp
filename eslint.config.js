@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import stylistic from '@stylistic/eslint-plugin';
 import vitest from '@vitest/eslint-plugin';
 import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
@@ -12,6 +13,7 @@ import regexp from 'eslint-plugin-regexp';
 import sonarjs from 'eslint-plugin-sonarjs';
 import tseslint from 'typescript-eslint';
 import { compoundConditions } from '#scripts/lint/compound-conditions';
+import { sourceBoundaries } from '#scripts/lint/source-boundaries';
 
 const hostExecution =
   'The MCP host must not execute code. Specify the isolation boundary first; see docs/engineering/imports.md.';
@@ -39,7 +41,9 @@ export default defineConfig([
       jsdoc,
       'no-secrets': noSecrets,
       perfectionist,
-      sentinel: { rules: { 'compound-conditions': compoundConditions } },
+      sentinel: {
+        rules: { 'compound-conditions': compoundConditions, 'source-boundaries': sourceBoundaries },
+      },
       sonarjs,
     },
     rules: {
@@ -93,6 +97,7 @@ export default defineConfig([
   {
     files: ['src/**/*.ts'],
     rules: {
+      'sentinel/source-boundaries': 'error',
       'no-console': 'error',
       'no-eval': 'error',
       'no-new-func': 'error',
@@ -125,7 +130,7 @@ export default defineConfig([
   },
   {
     // Node 24.15 promotes SQLite to release candidate; the pinned rule still marks its module experimental.
-    files: ['src/subscription-database.ts'],
+    files: ['src/storage/subscription-database.ts'],
     rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
   },
   {
@@ -139,4 +144,15 @@ export default defineConfig([
   },
   { files: ['tests/**/*.test.ts'], plugins: { vitest }, rules: vitest.configs.recommended.rules },
   prettier,
+  {
+    files: ['src/**/*.ts'],
+    plugins: { '@stylistic': stylistic },
+    rules: {
+      '@stylistic/padding-line-between-statements': [
+        'error',
+        { blankLine: 'always', prev: 'if', next: '*' },
+        { blankLine: 'always', prev: '*', next: 'return' },
+      ],
+    },
+  },
 ]);

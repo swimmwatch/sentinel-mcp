@@ -21,7 +21,7 @@ The current server offers default stdio and opt-in owner-only HTTP on loopback, 
 
 ## Adding behavior
 
-- Acquire every process, timer, connection or file through `withResources` in [resources.ts](../../src/resources.ts). Await each acquisition. The scope releases everything in reverse order within five seconds.
+- Acquire every process, timer, connection or file through `withResources` in [resources.ts](../../src/lifecycle/resources.ts). Await each acquisition. The scope releases everything in reverse order within five seconds.
 - Do not rely on `McpServer.close()` for this. When the client disconnects, SDK 2.6.0 closes the server without waiting for it.
 - Subscribe to the stop signal before acquiring anything. A stop that arrives during the start is otherwise lost.
 

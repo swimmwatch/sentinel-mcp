@@ -6,8 +6,11 @@ import process from 'node:process';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
-import { runCommand } from '@/command.js';
-import { openSubscriptionDatabase } from '@/subscription-database.js';
+import { runCommand } from '@/command/run-command.js';
+import { readHttpConfiguration } from '@/configuration/read.js';
+import { serveHttp } from '@/mcp/http/run-http.js';
+import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
+import { exchange } from '@tests/helpers/http-provider.js';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
 
@@ -179,6 +182,49 @@ test('explicit HTTP is live and ready on its separate loopback health listener',
     .split('\n')
     .map((line) => (JSON.parse(line) as { event: string }).event);
   expect(events).toEqual(['server.started', 'server.stopping', 'server.stopped']);
+  await probeFreePorts(ports);
+});
+
+test('one readiness decision fences MCP after a failure in the injected store', async () => {
+  const ports = await probeFreePorts();
+  const settings = readHttpConfiguration(configuration(ports));
+  const stop = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<ReturnType<typeof openSubscriptionDatabase>>();
+  const serving = serveHttp({
+    configuration: settings,
+    signal: stop.signal,
+    log(_level, _component, event) {
+      if (event === 'server.started') started.resolve();
+    },
+    openStorage() {
+      const store = openSubscriptionDatabase(settings.databasePath);
+      opened.resolve(store);
+      return { close: store.close, isReady: store.isReady };
+    },
+  });
+  try {
+    await Promise.race([started.promise, serving]);
+    expect(await send(ports.health, '/readyz')).toEqual({ status: 200, body: 'ready\n' });
+    const store = await opened.promise;
+    expect(() => store.write((access) => access.exec('INSERT INTO missing_fixture VALUES (1)'))).toThrow(
+      'storage_write_failed',
+    );
+
+    expect(await send(ports.health, '/healthz')).toEqual({ status: 200, body: 'ok\n' });
+    expect(await send(ports.health, '/readyz')).toEqual({ status: 503, body: 'not ready\n' });
+    const headers = { host: `localhost:${String(ports.mcp)}` };
+    const refused = await exchange(ports.mcp, { path: '/mcp', method: 'POST', headers });
+    expect(refused).toMatchObject({ status: 503, body: '' });
+    const metadata = await exchange(ports.mcp, {
+      path: '/.well-known/oauth-protected-resource/mcp',
+      headers,
+    });
+    expect(metadata.status).toBe(200);
+  } finally {
+    stop.abort();
+    await serving;
+  }
   await probeFreePorts(ports);
 });
 

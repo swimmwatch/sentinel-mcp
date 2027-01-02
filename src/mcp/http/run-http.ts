@@ -1,19 +1,24 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
-import type { HttpConfiguration } from '#src/configuration';
-import { createHttpBoundary } from '#src/http-boundary';
-import { createHttpMcp } from '#src/http-mcp';
-import type { Log } from '#src/logger';
-import { type ResourceScope, withResources } from '#src/resources';
-import { openSubscriptionDatabase } from '#src/subscription-database';
+import type { Log } from '#src/diagnostics/logger';
+import { type Release, type ResourceScope, withResources } from '#src/lifecycle/resources';
+import { createHttpBoundary, type HttpMcpDispatch } from '#src/mcp/http/admission';
+import { createHttpMcp } from '#src/mcp/http/dispatch';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
 
 const component = 'http';
 const loopback = '127.0.0.1';
 const cleanupTimeoutMs = 5000;
 
+interface HttpStorage {
+  readonly isReady: () => boolean;
+  readonly close: Release;
+}
+
 interface HttpOptions {
   readonly configuration: HttpConfiguration;
   readonly log: Log;
+  readonly openStorage: () => HttpStorage;
   readonly signal: AbortSignal;
 }
 
@@ -58,6 +63,7 @@ async function bind(
     server.on('checkContinue', closeWhenIdle);
     server.on('checkContinue', handleContinue);
   }
+
   // Own the listener before starting the bind so cancellation uses the same deadline as every release.
   await acquire(() => (deadline) => close(server, deadline));
   signal.throwIfAborted();
@@ -67,6 +73,7 @@ async function bind(
   } catch (error) {
     // Node's event wait wraps the stop reason in an AbortError.
     if (signal.aborted && error instanceof Error && error.cause === signal.reason) signal.throwIfAborted();
+
     throw error;
   }
 }
@@ -80,28 +87,33 @@ function createHealth(isReady: () => boolean): RequestListener {
     if (request.method === 'GET') {
       if (request.url === '/healthz') {
         response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('ok\n');
+
         return;
       }
+
       if (request.url === '/readyz') {
         const ready = isReady();
         response.writeHead(ready ? 200 : 503, { 'content-type': 'text/plain; charset=utf-8' });
         response.end(ready ? 'ready\n' : 'not ready\n');
+
         return;
       }
     }
+
     notFound(request, response);
   };
 }
 
 /** Host both loopback listeners and the private store in a single resource scope. */
-export async function serveHttp({ configuration, log, signal }: HttpOptions): Promise<void> {
+export async function serveHttp({ configuration, log, openStorage, signal }: HttpOptions): Promise<void> {
   const startedAt = performance.now();
   const stop = Promise.withResolvers<void>();
   const onStop = () => stop.resolve();
   let bound = false;
-  let store: ReturnType<typeof openSubscriptionDatabase> | undefined;
+  let store: HttpStorage | undefined;
   const isReady = () => {
     const storageReady = store?.isReady() ?? false;
+
     return bound && !signal.aborted && storageReady;
   };
   signal.addEventListener('abort', onStop, { once: true });
@@ -110,16 +122,19 @@ export async function serveHttp({ configuration, log, signal }: HttpOptions): Pr
     await withResources(signal, cleanupTimeoutMs, async (scope) => {
       // Acquire first so the store outlives the listeners and MCP handler during the drain.
       await scope.acquire(() => {
-        store = openSubscriptionDatabase(configuration.databasePath);
+        store = openStorage();
+
         return store.close;
       });
-      let dispatch: ReturnType<typeof createHttpMcp>['dispatch'] | undefined;
+      let dispatch: HttpMcpDispatch | undefined;
       await scope.acquire(() => {
         const mcp = createHttpMcp(configuration, log);
         dispatch = mcp.dispatch;
+
         return mcp.close;
       });
       if (!dispatch) throw new Error('HTTP dispatcher was not acquired');
+
       const boundary = createHttpBoundary(configuration, dispatch, isReady);
       // Keep liveness observable while the MCP listener drains after readiness falls.
       await bind(scope, configuration.healthPort, createHealth(isReady), signal);

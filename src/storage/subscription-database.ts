@@ -3,19 +3,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { DatabaseSync } from 'node:sqlite';
 import { isAsyncFunction, isPromise } from 'node:util/types';
-import { CleanupError } from '#src/resources';
-
-type StorageCode = 'storage_busy' | 'storage_unusable' | 'storage_write_failed';
-
-export class StorageError extends Error {
-  readonly code: StorageCode;
-
-  constructor(code: StorageCode, cause?: unknown) {
-    super(code, { cause });
-    this.name = 'StorageError';
-    this.code = code;
-  }
-}
+import { CleanupError } from '#src/lifecycle/resources';
+import { StorageError } from '#src/storage/failure';
 
 const privateFileMode = 0o600;
 const otherPermissions = 0o077;
@@ -33,9 +22,11 @@ function isPrivate(info: Stats, uid: number | undefined): boolean {
 function existingPrivateFile(path: string, uid: number | undefined): boolean {
   const info = lstatSync(path, { throwIfNoEntry: false });
   if (!info) return false;
+
   const regular = info.isFile();
   const privateFile = isPrivate(info, uid);
   if (!regular || !privateFile || info.nlink !== 1) throw new StorageError('storage_unusable');
+
   return true;
 }
 
@@ -48,8 +39,10 @@ function requireProtectedAncestors(directory: string, uid: number): void {
     const replaceable = (info.mode & otherWrite) !== 0 && (info.mode & sticky) === 0;
     const isDirectory = info.isDirectory();
     if (!isDirectory || !trustedOwner || replaceable) throw new StorageError('storage_unusable');
+
     const parent = dirname(path);
     if (parent === path) return;
+
     path = parent;
   }
 }
@@ -61,8 +54,10 @@ function prepareFile(selection: string): string {
   const uid = process.getuid?.();
   const isDirectory = info.isDirectory();
   if (!isDirectory || !isPrivate(info, uid)) throw new StorageError('storage_unusable');
+
   if (uid !== undefined) {
     if (directory !== selectedDirectory) throw new StorageError('storage_unusable');
+
     requireProtectedAncestors(dirname(directory), uid);
   }
 
@@ -75,18 +70,22 @@ function prepareFile(selection: string): string {
     } catch (error) {
       // Another start may create the same file first. SQLite decides who owns it below.
       if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+
       if (!existingPrivateFile(path, uid)) throw error;
     }
   }
+
   return path;
 }
 
 function openError(error: unknown): StorageError {
   if (error instanceof StorageError) return error;
+
   if (error instanceof Error && 'errcode' in error && typeof error.errcode === 'number') {
     const result = error.errcode & sqlitePrimaryResultMask;
     if (result === sqliteBusy || result === sqliteLocked) return new StorageError('storage_busy', error);
   }
+
   return new StorageError('storage_unusable', error);
 }
 
@@ -99,8 +98,10 @@ function openExclusive(selection: string): DatabaseSync {
     if (locking?.locking_mode !== 'exclusive' || journal?.journal_mode !== 'wal') {
       throw new StorageError('storage_unusable');
     }
+
     // The locking pragma selects a mode, not a lock. A transaction acquires it before readiness.
     database.exec('PRAGMA synchronous = FULL; BEGIN EXCLUSIVE; COMMIT');
+
     return database;
   } catch (error) {
     const failure = openError(error);
@@ -119,8 +120,10 @@ function createWriteScope(database: DatabaseSync) {
   let active = true;
   const connection = () => {
     if (!active) throw new StorageError('storage_write_failed');
+
     return database;
   };
+
   return {
     // Neither the connection nor a prepared statement is usable beyond this callback.
     access: {
@@ -139,8 +142,10 @@ function requireSynchronousResult(result: unknown): void {
   const isObject = typeof result === 'object' && result !== null;
   const canHaveThen = isObject || typeof result === 'function';
   if (!canHaveThen || !('then' in result) || typeof result.then !== 'function') return;
+
   // The write already fails synchronously; do not leave a native Promise rejection unhandled as well.
   if (isPromise(result)) void result.catch(() => undefined);
+
   throw new TypeError('Storage writes must complete synchronously');
 }
 
@@ -149,6 +154,7 @@ function runMutation<T>(database: DatabaseSync, mutate: (access: WriteAccess) =>
   try {
     const result = mutate(scope.access);
     requireSynchronousResult(result);
+
     return result;
   } finally {
     scope.end();
@@ -160,15 +166,19 @@ export function openSubscriptionDatabase(selection: string) {
   const database = openExclusive(selection);
   let ready = true;
   let closed = false;
+
   return {
     isReady: () => ready,
     write<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
       if (!ready) throw new StorageError('storage_write_failed');
+
       try {
         if (isAsyncFunction(mutate)) throw new TypeError('Storage writes must complete synchronously');
+
         database.exec('BEGIN IMMEDIATE');
         const result = runMutation(database, mutate);
         database.exec('COMMIT');
+
         return result;
       } catch (error) {
         ready = false;
@@ -182,6 +192,7 @@ export function openSubscriptionDatabase(selection: string) {
     },
     close: () => {
       if (closed) return;
+
       ready = false;
       closed = true;
       // shortcut: the shared deadline cannot interrupt synchronous local filesystem I/O; revisit if the storage execution boundary changes.

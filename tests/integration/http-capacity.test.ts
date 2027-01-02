@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { request } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { expect, onTestFinished, test } from 'vitest';
-import { runCommand } from '@/command.js';
+import { runCommand } from '@/command/run-command.js';
 import { discover, exchange, httpPorts, startProvider } from '@tests/helpers/http-provider.js';
 import { discoverRequest, initializeRequest } from '@tests/helpers/protocol.js';
 

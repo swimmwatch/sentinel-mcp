@@ -1,6 +1,6 @@
 # Diagnostic logging
 
-[logger.ts](../../src/logger.ts) implements this contract. It accepts only scalar fields, so an error or object cannot be logged by accident. `SENTINEL_MCP_LOG_LEVEL` sets the threshold.
+[logger.ts](../../src/diagnostics/logger.ts) implements this contract. It accepts only scalar fields, so an error or object cannot be logged by accident. `SENTINEL_MCP_LOG_LEVEL` sets the threshold.
 
 ## Streams
 
