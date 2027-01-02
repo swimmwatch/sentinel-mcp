@@ -33,3 +33,7 @@ Run the isolated HTTP Events and native subscription store integration suites. U
 
 - The targeted Vitest `--maxWorkers=1` baseline run failed only the before-deadline witness (exit 1). The independent verifier refused the previous key and the request had only one signature. The at-deadline and after-deadline witnesses passed on that baseline.
 - Both named suites passed with `--maxWorkers=1` (41 tests, exit 0). Bounded local static checks and their exits, including the corrected format check, are in the separate sanitized ticket receipt. The Task integrator owns shared guides, the full gate and review.
+
+## G5 gate and whole-Task review
+
+Final checked head `5ca752cee1dc36d178809d8062c5c7f92b40531b` including main `9ae5d66ee813fae3b6d1fd0ab67240f9c19f9644`: offline `npm run check` exited 0 in 56.114 seconds with 636 unit/integration and 29 distribution cases; Git checks exited 0. Neither whole-Task reviewer found a G5 issue or a Critical/Major issue. Two earlier Minors, one shared by both axes, are [listed in the Task receipt](../task.md#whole-task-minors-outside-g5), not marked fixed. See the [G5 receipt](../task.md#g5-verify-the-existing-signing-key-overlap-in-process) for Dot's integrated-gate boundary and cleanup. The rotation witness is in-process only; real destination, connection-time checks and delivery remain deferred and unverified. No separate product check or PR was started.
