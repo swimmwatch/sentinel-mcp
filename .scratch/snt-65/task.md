@@ -1,6 +1,6 @@
 # SNT-65: Module boundaries and storage contracts
 
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 **Route:** larger Task
 **Card:** [SNT-65 #65 — Архитектурная основа: границы модулей и контракты хранения](https://github.com/swimmwatch/sentinel-mcp/issues/65)
@@ -260,3 +260,9 @@ Dot directly verified engineering publication `fa07210c77f0158e9291dd8f0ff7f69fb
 - SNT-57 — ok: owner release decision and current notes guidance already cover the applicable scope; optional gate rules are not authorization to create a gate.
 
 Independent review narrowed proposed criteria and dropped duplicate or conditional wording (including SNT-19, 41 and 57). The [toolchain guide](../../docs/engineering/toolchain.md#deferred) wrongly still listed Streamable HTTP as deferred; docs-only commit `b4be3d8ce0af7106bcb960889f51b71fa71ae32b` corrected it against the existing transport contract and prior installed receipt. Scoped Prettier, 77 documentation cases and Git checks exited 0; no product check, real service, hosted CI or merge was run for this read. The candidate snapshots and read reports were retained by hash in protected Task QA. Restricted source appendices, prior product and engineering receipts remain intact. Exact wording and card list require owner approval in a separate step. No PR, merge, deploy, blocker/card edit, or SNT-13 G2+ resumption. The Task is still `claimed`.
+
+## Completion record for the closing pull request
+
+- Dot verified the [read-only reconciliation](reconcile-read.md) published at `00dc9840de62c40e08e1ce4f3a67bee61253be0c`: 46 cards read, 47 deferred IDs and 64 assignments, ten exact proposals and 36 cards with no patch. No owner decision is pending for SNT-65 implementation; the ten downstream edits still require their own exact approval and are excluded from this pull request.
+- Refetched main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` is already included. The checked engineering head is `55845177d9504c1ee445c2499a2721c28d476c06`, tree `8a67f5eed975fdf7d622576612f947a6181886d9`. Since then there are only Task/reconciliation records and the toolchain guide correction, no changes to source, tests, configuration, tooling or packaged files. Scoped Prettier and the offline documentation suite (77/77) passed again. The full local gate (379 + 13), exact 16 + 4 build-input compile, `security`, `lint:workflows` and the separate installed check (13 + 2; archive digest in the [checked receipt](#checked-engineering-rule-checkpoint)) retain their original scope; no redundant functional run was needed for docs/records alone. Independent review corrections and existing nonblocking limitations are retained above.
+- The eight implementation tickets are resolved. This completion record becomes effective on `main` only after a verified merge. Fresh hosted results belong in the pull request, not in this record. Do not merge before Dot verifies the exact hosted `required` result and base. No live acceptance, native DB check, deployment, downstream card edits or SNT-13 G2+ resumption follows from opening the pull request.
