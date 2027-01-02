@@ -4,14 +4,16 @@
 !package-lock.json
 !tsconfig.json
 !tsconfig.build.json
+!src/bootstrap/run.ts
 !src/cli.ts
-!src/command.ts
+!src/command/run-command.ts
 !src/configuration.ts
 !src/events.ts
 !src/http-boundary.ts
 !src/http-mcp.ts
 !src/http.ts
 !src/logger.ts
+!src/mcp/stdio/run-stdio.ts
 !src/metadata.ts
 !src/resources.ts
 !src/server.ts

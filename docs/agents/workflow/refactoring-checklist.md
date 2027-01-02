@@ -11,7 +11,7 @@ Every code rule of [AGENTS.md](../../../AGENTS.md) and the guides in [docs/engin
 | # | Requirement | Violation |
 | --- | --- | --- |
 | | **A. Architecture** | |
-| 1 | `src/cli.ts` owns the process, `command.ts` the command line, `server.ts` the connection; each only calls the next | A decision about watchers or events in the entry point |
+| 1 | `src/cli.ts` owns the process, `src/command/run-command.ts` the command line, `src/bootstrap/run.ts` the mode binding, and `src/server.ts` the stdio connection | A decision about watchers or events in the entry point |
 | 2 | One registry of event types serves every connection and transport | A registry or an event type created per connection |
 | 3 | Watcher decisions follow only from explicit observations and inputs | A clock, random value or network read inside a decision |
 | 4 | Execution, delivery and transport stay apart; the isolation boundary has one place | A process, callback address or HTTP detail in the code that decides |

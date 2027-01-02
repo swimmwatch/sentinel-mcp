@@ -24,4 +24,4 @@ When an accepted decision defines the boundary, allow the required module only i
 
 Lint reads direct imports and known syntax. It does not see modules reached through a dependency, `process.getBuiltinModule()` or a renamed `process` object. It prevents accidents and is not a security boundary.
 
-`src/` is a flat set of modules. The entry point calls the command, and the command calls the server. `logger.ts` and `resources.ts` import no other project module. Add layers to the policy together with the decision that introduces them.
+The process entry calls `src/command/run-command.ts`. The command validates startup input, and `src/bootstrap/run.ts` starts the selected HTTP or stdio adapter. `logger.ts` and `resources.ts` import no other project module. The ownership paths describe the current layout; the rules above do not enforce adapter-to-adapter import direction yet.
