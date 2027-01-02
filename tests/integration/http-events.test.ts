@@ -321,6 +321,75 @@ test.each(['recorded', 'exact-size'] as const)(
   },
 );
 
+test.each([
+  { offset: -1, previousAccepted: true, signatureCount: 2 },
+  { offset: 0, previousAccepted: false, signatureCount: 1 },
+  { offset: 1, previousAccepted: false, signatureCount: 1 },
+])('the isolated receiver verifies saved first work at overlap deadline $offset ms', async (scenario) => {
+  const fixture = sdkFixture('echo');
+  const { call, database, queue, service } = fixture;
+  const { id, eventId } = await recordForSubscription(fixture);
+  const saved = savedEnvelope(database, eventId);
+  const pending = readUnstartedTestEvent(queue);
+  if (pending.kind !== 'ok') throw new Error(pending.kind);
+
+  const rotatedAt = start.getTime() + 30_000;
+  const deadline = rotatedAt + 5 * 60_000;
+  const nextSecret = `whsec_${btoa('c'.repeat(24))}`;
+  vi.setSystemTime(rotatedAt);
+  const rotated = await call('events/subscribe', {
+    ...subscription,
+    delivery: { ...subscription.delivery, secret: nextSecret },
+  });
+  expect(subscriptionResult.parse(rotated).result.id === id).toBe(true);
+  const sameLifetime = service.get(id);
+  if (sameLifetime.kind !== 'ok') throw new Error(sameLifetime.kind);
+  expect(sameLifetime.value?.generation === pending.work.subscription.generation).toBe(true);
+  expect(sameLifetime.value?.previousSecret?.expiresAt).toBe(deadline);
+
+  const observed: Readonly<Record<string, boolean | number>>[] = [];
+  vi.setSystemTime(deadline + scenario.offset);
+  const receive: Parameters<typeof runFirstTestEventAttempt>[2] = async ({ body, headers }) => {
+    const request = new Request('https://receiver.invalid/', { method: 'POST', headers, body });
+    const actual = Buffer.from(await request.clone().arrayBuffer());
+    const verifyWith = (candidate: string) =>
+      verifyWebhookRequest(request.clone(), {
+        forSubscription: (seenId) => (seenId === id ? [candidate] : undefined),
+        pending: () => [],
+      });
+    const current = await verifyWith(nextSecret);
+    const previous = await verifyWith(secret);
+
+    observed.push({
+      currentAccepted: current.kind === 'event',
+      previousAccepted: previous.kind === 'event',
+      previousRejectedForSignature: previous.kind === 'rejected' && previous.response.status === 401,
+      signatureCount: request.headers.get('webhook-signature')?.split(' ').length ?? 0,
+      bytesEqual: actual.equals(saved.bytes),
+      idMatches:
+        current.kind === 'event' && current.webhookId === eventId && current.event.eventId === eventId,
+    });
+  };
+
+  expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('attempted');
+  expect(observed).toEqual([
+    {
+      currentAccepted: true,
+      previousAccepted: scenario.previousAccepted,
+      previousRejectedForSignature: !scenario.previousAccepted,
+      signatureCount: scenario.signatureCount,
+      bytesEqual: true,
+      idMatches: true,
+    },
+  ]);
+  const after = savedEnvelope(database, eventId);
+  expect(saved.savedId === eventId && after.savedId === eventId && after.bytes.equals(saved.bytes)).toBe(
+    true,
+  );
+  expect(readUnstartedTestEvent(queue).kind).toBe('empty');
+  expect(fixture.observations).toEqual([true]);
+});
+
 test('one excess encoded byte in the saved envelope never reaches the isolated receiver', async () => {
   const fixture = sdkFixture('echo');
   const { database, queue, service } = fixture;

@@ -34,7 +34,7 @@ async function waitForReceiver(attempt: SignedTestEvent, receive: TestEventRecei
 /** Attempt just one saved Event. The only receiver is supplied by the isolated composition. */
 export async function runFirstTestEventAttempt(
   queue: FirstTestEventAttemptPort,
-  subscriptions: Pick<SubscriptionService, 'readCurrentSigningSecret'>,
+  subscriptions: Pick<SubscriptionService, 'readSigningSecrets'>,
   receive: TestEventReceiver,
   signal: AbortSignal,
 ): Promise<AttemptOutcome> {
@@ -53,7 +53,7 @@ export async function runFirstTestEventAttempt(
     if (signal.aborted) return { kind: 'cancelled' };
 
     // Neither check grants permission to contact an address. The lookup is local and owner-scoped.
-    const current = subscriptions.readCurrentSigningSecret(subscription.id, event.name);
+    const current = subscriptions.readSigningSecrets(subscription.id, event.name);
     switch (current.kind) {
       case 'ok':
         break;

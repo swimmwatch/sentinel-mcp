@@ -369,11 +369,17 @@ export function createSubscriptionService(
         return { kind: 'ok', value: persistObservation(scope, row, at) };
       });
     },
-    readCurrentSigningSecret(id: string, name: string) {
+    readSigningSecrets(id: string, name: string) {
       if (!validSubscriptionId(id) || !validName(name)) return { kind: 'invalid' } as const;
 
       return run<
-        { readonly generation: number; readonly secret: string; readonly observedAt: number } | undefined
+        | {
+            readonly generation: number;
+            readonly secret: string;
+            readonly previousSecret: string | undefined;
+            readonly observedAt: number;
+          }
+        | undefined
       >((scope) => {
         const at = now();
         if (!validTime(at)) return { kind: 'operational-failure' };
@@ -385,9 +391,12 @@ export function createSubscriptionService(
         if (!current) return { kind: 'ok', value: undefined };
 
         const { generation, secret } = current;
-        if (!validSecret(secret)) return { kind: 'operational-failure' };
+        const previousSecret = current.previousSecret?.secret;
+        if (!validSecret(secret) || (previousSecret !== undefined && !validSecret(previousSecret))) {
+          return { kind: 'operational-failure' };
+        }
 
-        return { kind: 'ok', value: { generation, secret, observedAt: at } };
+        return { kind: 'ok', value: { generation, secret, previousSecret, observedAt: at } };
       });
     },
     listActive(name: string): SubscriptionResult<readonly Subscription[]> {

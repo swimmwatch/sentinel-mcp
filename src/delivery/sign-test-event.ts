@@ -9,18 +9,27 @@ export interface SignedTestEvent {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** Sign one saved UTF-8 envelope with the current validated Standard Webhooks secret. */
+function versionedSignature(secret: string, prefix: string, body: string): string {
+  const key = Buffer.from(secret.slice(secretPrefix.length), 'base64');
+  const signature = createHmac('sha256', key).update(prefix).update(body, 'utf8').digest('base64');
+
+  return `v1,${signature}`;
+}
+
+/** Sign one saved UTF-8 envelope with the keys allowed by the subscription owner. */
 export function signTestEvent(
   { eventId, body }: TestEventRecord,
   subscriptionId: string,
-  { secret, observedAt }: { readonly secret: string; readonly observedAt: number },
+  {
+    secret,
+    previousSecret,
+    observedAt,
+  }: { readonly secret: string; readonly previousSecret: string | undefined; readonly observedAt: number },
 ): SignedTestEvent {
   const timestamp = String(Math.floor(observedAt / millisecondsPerSecond));
-  const key = Buffer.from(secret.slice(secretPrefix.length), 'base64');
-  const signature = createHmac('sha256', key)
-    .update(`${eventId}.${timestamp}.`)
-    .update(body, 'utf8')
-    .digest('base64');
+  const prefix = `${eventId}.${timestamp}.`;
+  const signatures = [versionedSignature(secret, prefix, body)];
+  if (previousSecret !== undefined) signatures.push(versionedSignature(previousSecret, prefix, body));
 
   return {
     body,
@@ -29,7 +38,7 @@ export function signTestEvent(
       'x-mcp-subscription-id': subscriptionId,
       'webhook-id': eventId,
       'webhook-timestamp': timestamp,
-      'webhook-signature': `v1,${signature}`,
+      'webhook-signature': signatures.join(' '),
     },
   };
 }
