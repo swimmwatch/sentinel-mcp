@@ -4,7 +4,7 @@
 
 **Blocked by:** [03: Migrate without losing stored state](03-safe-migrations.md).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and ownership
 
@@ -14,11 +14,11 @@
 
 ## Acceptance criteria
 
-- [ ] After stopping the owned core, `sentinel-mcp revoke-access` uses its same configured database and reports success only after one durable transaction ends all subscriptions and records the admission cutoff. Reopening preserves the cutoff and does not reinstate any ended subscription. A repeated revocation does not move the cutoff backwards.
-- [ ] Missing, busy, unusable or unsupported store selection fails without creating, resetting or migrating it. On native SQLite prove relevant state and constraints are checked in the same transaction and a verified rollback leaves neither a partial cutoff nor partial termination and does not change another owner. Map only safe failures.
-- [ ] Before revocation, a valid synthetic owner token without issuance time retains SNT-10 behavior. After restarting on the revoked database, verify denial before reading the protected request body for older, same-second, missing and unusable signed issuance. An otherwise valid later token succeeds without restoring old subscriptions. A persisted cutoff that cannot be read fails closed.
-- [ ] Use the existing command and HTTP/provider boundaries; confirm the common gate and token-free metadata behavior, not a competing route. Final Events methods are rechecked through this same gate by ticket 06. No real sign-in, account, credential, provider mutation or installed service access.
-- [ ] Exercise the shared boundary's controlled unknown outcome for the related effects; do not report success or repeat revocation until verified recovery and authoritative reread under exclusive ownership. A service fake can show mapping, not native durability.
+- [x] After stopping the owned core, `sentinel-mcp revoke-access` uses its same configured database and reports success only after one durable transaction ends all subscriptions and records the admission cutoff. Reopening preserves the cutoff and does not reinstate any ended subscription. A repeated revocation does not move the cutoff backwards.
+- [x] Missing, busy, unusable or unsupported store selection fails without creating, resetting or migrating it. On native SQLite prove relevant state and constraints are checked in the same transaction and a verified rollback leaves neither a partial cutoff nor partial termination and does not change another owner. Map only safe failures.
+- [x] Before revocation, a valid synthetic owner token without issuance time retains SNT-10 behavior. After restarting on the revoked database, verify denial before reading the protected request body for older, same-second, missing and unusable signed issuance. An otherwise valid later token succeeds without restoring old subscriptions. A persisted cutoff that cannot be read fails closed.
+- [x] Use the existing command and HTTP/provider boundaries; confirm the common gate and token-free metadata behavior, not a competing route. Final Events methods are rechecked through this same gate by ticket 06. No real sign-in, account, credential, provider mutation or installed service access.
+- [x] Exercise the shared boundary's controlled unknown outcome for the related effects; do not report success or repeat revocation until verified recovery and authoritative reread under exclusive ownership. A service fake can show mapping, not native durability.
 
 ## Focused evidence and self-check
 
@@ -30,3 +30,7 @@ Initial implementation `d65d3eda4a9807f2212daf9581dab913ad499edc` on `e19cb247e2
 | End subscriptions with a durable nondecreasing cutoff and preserve the generation watermark. | [One SQLite owner](../../../src/storage/subscription-database.ts) validates current format and updates the cutoff and subscription rows in one synchronous transaction. | Readback/reopen; separate owned store unchanged. Native CHECK causes known rollback with neither partial effect. A controlled lost COMMIT confirmation fences work until exclusive reopen and verified reread, with no automatic repeat. |
 | Keep one owner access gate before the body, metadata unprotected and prior pre-revocation rules intact. | [HTTP dispatch](../../../src/mcp/http/dispatch.ts) verifies the existing bearer contract, then applies the injected cutoff to signed issuance. | Synthetic valid old, equal, missing, invalid and later issuance; no early body acceptance when refused. Unreadable state closes admission, not liveness; metadata stays token-free. |
 | Keep outcomes truthful and diagnostics safe. | Existing storage failure and lifecycle contracts; commit/cancellation events and bounded safe failure codes. | Cancellation before and after commitment, fixed fields instead of raw provider/driver details, and local packaged behavior. No live evidence or new HTTP endpoint. |
+
+## Review and final evidence
+
+Correction `7bc56a950ce0a7dc4aa8bfb4533be70aa2936bdd` passed 146/146 focused cases and the packaged smoke check. The final mode-isolation correction `00d9e2fc5bc854d86685fb8976fc5416321ed5f3` passed 105/105 focused checks (24 revocation cases) and packaged smoke 1/1. Native fixtures confirm a known commit with cleanup failure is reported as committed, separate from known rollback and loss of commit confirmation. When acquisition and cleanup both fail, revocation preserves the fixed primary storage category and cleanup status; HTTP keeps its historical summary. Regression-first failures and successful reruns are in the local receipt. See the [combined G3 gate and review](../task.md#g3-durable-subscriptions-and-local-access-revocation).
