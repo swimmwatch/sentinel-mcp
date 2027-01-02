@@ -216,6 +216,7 @@ const roles = new Map<string, Role>([
         'src/storage/failure': 'value',
         'src/storage/subscription-database': 'type',
         'src/storage/subscription-operations': 'value',
+        'src/subscriptions/service': 'value',
       },
     },
   ],

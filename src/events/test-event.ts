@@ -37,7 +37,7 @@ function hasExactKeys(value: Record<string, unknown>, expected: readonly string[
   return keys.length === expected.length && expected.every((key) => keys.includes(key));
 }
 
-/** Validate the technical Event for this occurrence using the registered name and payload contract. */
+/** Validate a generated or saved technical Event, including the fixed summary for this Event type. */
 export function validTestEventEnvelope(value: unknown, occurredAt: number): boolean {
   if (!recordObject(value) || !hasExactKeys(value, envelopeFields)) return false;
 
@@ -49,10 +49,7 @@ export function validTestEventEnvelope(value: unknown, occurredAt: number): bool
   const occurrence = new Date(occurredAt).toISOString();
   if (timestamp !== occurrence || !recordObject(data)) return false;
 
-  return (
-    hasExactKeys(data, testEventPayloadSchema.required) &&
-    typeof data.summary === testEventPayloadSchema.properties.summary.type
-  );
+  return hasExactKeys(data, testEventPayloadSchema.required) && data.summary === summary;
 }
 
 export function createTestEvent(

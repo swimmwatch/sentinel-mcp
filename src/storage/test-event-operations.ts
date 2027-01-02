@@ -6,6 +6,7 @@ import type {
 import { StorageError, StorageWriteError } from '#src/storage/failure';
 import type { openSubscriptionDatabase } from '#src/storage/subscription-database';
 import { activeSubscriptionGenerations } from '#src/storage/subscription-operations';
+import { validSubscriptionId } from '#src/subscriptions/service';
 
 type Database = ReturnType<typeof openSubscriptionDatabase>;
 type Access = Parameters<Parameters<Database['write']>[0]>[0];
@@ -109,8 +110,7 @@ export function sqliteTestEventQueue(database: Database): TestEventQueuePort {
           typeof name !== 'string' ||
           !isNonnegativeInteger(occurredAt) ||
           !(bytes instanceof Uint8Array) ||
-          typeof id !== 'string' ||
-          id === '' ||
+          !validSubscriptionId(id) ||
           !isNonnegativeInteger(generation) ||
           generation === 0
         ) {

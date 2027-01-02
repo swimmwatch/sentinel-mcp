@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { createTestEventRecorder, readUnstartedTestEvent } from '@/events/record-test-event.js';
+import type { TestEventRecord } from '@/events/test-event.js';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
 import { sqliteSubscriptions } from '@/storage/subscription-operations.js';
 import { sqliteTestEventQueue, sqliteTestEventRecording } from '@/storage/test-event-operations.js';
@@ -51,6 +52,21 @@ function recordSelected(database: ReturnType<typeof open>) {
   return recorded;
 }
 
+function readWithValidationCount(database: ReturnType<typeof open>) {
+  const queue = sqliteTestEventQueue(database);
+  let validatorCalls = 0;
+  const result = readUnstartedTestEvent({
+    readUnstarted(validate) {
+      return queue.readUnstarted((event): event is TestEventRecord => {
+        validatorCalls += 1;
+        return validate(event);
+      });
+    },
+  });
+
+  return { result, validatorCalls };
+}
+
 test('a failed post-commit wake preserves the original Event, unstarted work and rate window', () => {
   const path = join(temporaryWorkspace(), 'database.sqlite');
   const database = open(path);
@@ -77,10 +93,12 @@ test('a failed post-commit wake preserves the original Event, unstarted work and
 
   const recovered = open(path, 'existing');
   const beforeRead = savedEffects(recovered);
-  const work = readUnstartedTestEvent(sqliteTestEventQueue(recovered));
+  const { result: work, validatorCalls } = readWithValidationCount(recovered);
   if (work.kind !== 'ok') throw new Error(work.kind);
+  expect(validatorCalls).toBe(1);
   expect(work.work.event.eventId === recorded.eventId).toBe(true);
   expect(Buffer.from(work.work.event.body).equals(Buffer.from(recorded.body))).toBe(true);
+  expect(work.work.event.body.includes('"summary":"Test Event recorded."')).toBe(true);
   expect(work.work.subscription).toEqual(woken.work.subscription);
   const [saved] = recovered.write((access) =>
     access.all(
@@ -153,16 +171,45 @@ test('an otherwise valid body must name its own saved Event', () => {
   expect(recovered.isReady()).toBe(true);
 });
 
-test('a malformed saved subscription reference is not handed off', () => {
-  const database = open(join(temporaryWorkspace(), 'database.sqlite'));
+test('a saved Event refuses a summary other than the fixed server-generated text', () => {
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const database = open(path);
   const recorded = recordSelected(database);
   database.write((access) =>
-    access.run('UPDATE first_attempts SET subscription_id = ? WHERE event_id = ?', '', recorded.eventId),
+    access.run(
+      'UPDATE events SET body = json_set(body, ?, ?) WHERE event_id = ?',
+      '$.data.summary',
+      'Different synthetic summary.',
+      recorded.eventId,
+    ),
   );
+  database.close();
 
-  const beforeRead = savedEffects(database);
-  expect(readUnstartedTestEvent(sqliteTestEventQueue(database))).toEqual({ kind: 'operational-failure' });
-  expect(savedEffects(database)).toEqual(beforeRead);
+  const recovered = open(path, 'existing');
+  const beforeRead = savedEffects(recovered);
+  const { result, validatorCalls } = readWithValidationCount(recovered);
+  expect(result.kind).toBe('operational-failure');
+  expect(validatorCalls).toBe(1);
+  expect(savedEffects(recovered)).toEqual(beforeRead);
+});
+
+test.each([
+  ['empty', ''],
+  ['outside the ID alphabet', 'synthetic.reference'],
+  ['overlong', 's'.repeat(129)],
+])('a saved subscription reference that is %s is not handed off', (_case, id) => {
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const database = open(path);
+  const recorded = recordSelected(database);
+  database.write((access) =>
+    access.run('UPDATE first_attempts SET subscription_id = ? WHERE event_id = ?', id, recorded.eventId),
+  );
+  database.close();
+
+  const recovered = open(path, 'existing');
+  const beforeRead = savedEffects(recovered);
+  expect(readUnstartedTestEvent(sqliteTestEventQueue(recovered)).kind).toBe('operational-failure');
+  expect(savedEffects(recovered)).toEqual(beforeRead);
 });
 
 function replaceSavedBody(database: ReturnType<typeof open>, eventId: string, data: Uint8Array) {
@@ -183,7 +230,9 @@ test('invalid saved UTF-8 is not replaced before the body is handed off', () => 
   data[summary] = 0xff;
   replaceSavedBody(database, recorded.eventId, data);
 
-  expect(readUnstartedTestEvent(sqliteTestEventQueue(database)).kind).toBe('operational-failure');
+  const { result, validatorCalls } = readWithValidationCount(database);
+  expect(result.kind).toBe('operational-failure');
+  expect(validatorCalls).toBe(0);
 });
 
 test('readback refuses excess UTF-8 bytes even when the saved body fits by character count', () => {
@@ -195,5 +244,7 @@ test('readback refuses excess UTF-8 bytes even when the saved body fits by chara
   expect(data.byteLength).toBeGreaterThan(262_144);
   replaceSavedBody(database, recorded.eventId, data);
 
-  expect(readUnstartedTestEvent(sqliteTestEventQueue(database)).kind).toBe('operational-failure');
+  const { result, validatorCalls } = readWithValidationCount(database);
+  expect(result.kind).toBe('operational-failure');
+  expect(validatorCalls).toBe(0);
 });

@@ -37,3 +37,12 @@ Run the existing offline installed-package suite and HTTP MCP/Events, revocation
 | Compose the native adapter only in bootstrap; HTTP consumes a type, not a SQLite or application construction edge; the build input list stays exact. | [Named source rules](../../../scripts/lint/source-boundaries.ts); no new runtime source file or build input. | [Directed and guard-off policy witnesses](../../../tests/integration/lint-policy.test.ts) and [exact build inputs](../../../tests/integration/container-build-inputs.test.ts). |
 
 Focused local checks passed: 22 offline installed-package cases, 90 HTTP MCP, Events, health, lifecycle and revocation cases, and 147 capacity, directed policy and build input cases. Type checking and lint of the changed code passed. The Task integrator owns the full group gate. This ticket establishes no live destination policy, signing, dispatch, delivery, receipt or Notification.
+
+### G3 review correction
+
+| Rule | Code | Test |
+| ---- | ---- | ---- |
+| A recorder exception produces a fixed internal diagnostic and leaks no error text to either output. | The existing [tool exception mapping](../../../src/mcp/http/dispatch.ts#L220-L232) calls the unchanged [fixed-category logger](../../../src/mcp/http/dispatch.ts#L48-L51). | The [refusal integration case](../../../tests/integration/http-mcp.test.ts#L86-L161) now captures the test logger, asserts one `mcp_request_failed` diagnostic for the exception, and rejects the synthetic marker in diagnostics and the response. Hiding connection errors from the test logger failed the count assertion; restoring capture passed. |
+| Preserve the exact public HTTP descriptor while validation of persisted Events enforces the fixed summary. | The [descriptor schema](../../../src/events/test-event.ts#L3-L9) still declares `summary` as a string. No tool input, authorization or response mapping changed. | The [offline installed HTTP discovery case](../../../tests/e2e/package.test.ts#L273-L335) checks the exact descriptor and passed. |
+
+The focused HTTP refusal and installed descriptor checks each passed one selected case. Sanitized receipts are in `.local/qa/snt-14/ticket-04-correction/`. The focused result uses only the existing synthetic local MCP and identity fixtures.

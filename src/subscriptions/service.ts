@@ -87,7 +87,7 @@ interface SaveContext {
   };
 }
 
-function validId(id: string): boolean {
+export function validSubscriptionId(id: unknown): id is string {
   return typeof id === 'string' && /^[\w-]{1,128}$/u.test(id);
 }
 
@@ -222,7 +222,7 @@ const saveForm = defineForm<SubscriptionInput, SaveContext, SubscriptionInput, S
     'generation',
   ],
   fields: {
-    id: required(validId),
+    id: required<string>(validSubscriptionId),
     name: required(validName),
     arguments: required(emptyArguments),
     url: required(validUrl),
@@ -253,7 +253,7 @@ const saveForm = defineForm<SubscriptionInput, SaveContext, SubscriptionInput, S
 
 const cancelForm = defineForm<CancellationInput, SaveContext, CancellationInput, Cancellation | null>({
   keys: ['id', 'generation'],
-  fields: { id: required(validId), generation: optional(validGeneration) },
+  fields: { id: required<string>(validSubscriptionId), generation: optional(validGeneration) },
   clean: {
     issues: [{ code: 'invalid' }, { code: 'conflict' }],
     run({ id, generation }, { context: { principal, read }, signal }) {
@@ -360,7 +360,7 @@ export function createSubscriptionService(
   return {
     principal,
     get(id: string): SubscriptionResult<Subscription | undefined> {
-      if (!validId(id)) return { kind: 'invalid' };
+      if (!validSubscriptionId(id)) return { kind: 'invalid' };
 
       return run((scope) => {
         const at = now();

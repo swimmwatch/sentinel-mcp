@@ -364,9 +364,9 @@ test.each([
     "export { createHash } from 'node:crypto';\n",
   ],
   [
-    'the Event storage adapter depending only on the port, scoped owner type, failures and subscription projection',
+    'the Event storage adapter using its port, scoped owner type, failures and subscription owner checks',
     'src/storage/test-event-operations.ts',
-    "export type { TestEventRecordingPort } from '#src/events/record-test-event';\nexport type { openSubscriptionDatabase } from '#src/storage/subscription-database';\nexport { StorageWriteError } from '#src/storage/failure';\nexport { activeSubscriptionGenerations } from '#src/storage/subscription-operations';\n",
+    "export type { TestEventRecordingPort } from '#src/events/record-test-event';\nexport type { openSubscriptionDatabase } from '#src/storage/subscription-database';\nexport { StorageWriteError } from '#src/storage/failure';\nexport { activeSubscriptionGenerations } from '#src/storage/subscription-operations';\nexport { validSubscriptionId } from '#src/subscriptions/service';\n",
   ],
   ...['run-http', 'dispatch'].map((file): [string, string, string] => [
     `HTTP ${file} keeping the webhook store contract type-only`,
@@ -619,6 +619,11 @@ test.each([
     'the Event service importing the HTTP descriptor instead of the technical Event',
     'src/events/record-test-event.ts',
     "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'the Event service reaching the subscription owner directly',
+    'src/events/record-test-event.ts',
+    "export { validSubscriptionId } from '#src/subscriptions/service';\n",
   ],
   [
     'HTTP Events bypassing composition for the local Event service',

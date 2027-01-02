@@ -3,6 +3,7 @@ import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
 import { runCommand } from '@/command/run-command.js';
 import { readHttpConfiguration } from '@/configuration/read.js';
+import type { Log } from '@/diagnostics/logger.js';
 import type { RecordTestEventResult } from '@/events/record-test-event.js';
 import { serveHttp } from '@/mcp/http/run-http.js';
 import {
@@ -87,6 +88,7 @@ test('recording refusals return safe outcomes without an Event ID', async () => 
   const stop = new AbortController();
   const started = Promise.withResolvers<void>();
   const marker = 'synthetic-recording-diagnostic';
+  const diagnostics: Parameters<Log>[] = [];
   type Refusal = Exclude<RecordTestEventResult['kind'], 'ok'>;
   const cases: readonly (readonly [Refusal | 'exception', string])[] = [
     ['rate-limited', 'Test Event rate limit reached.'],
@@ -99,14 +101,16 @@ test('recording refusals return safe outcomes without an Event ID', async () => 
   ];
   let outcome: Refusal | 'exception' = 'rate-limited';
   let calls = 0;
+  let exceptionDiagnostics: Parameters<Log>[] = [];
   const unexpected = () => {
     throw new Error('The test tool must not use the webhook store adapter');
   };
   const serving = serveHttp({
     configuration: readHttpConfiguration(env),
     signal: stop.signal,
-    log(_level, _component, event) {
-      if (event === 'server.started') started.resolve();
+    log(...entry) {
+      diagnostics.push(entry);
+      if (entry[2] === 'server.started') started.resolve();
     },
     openStorage: () => ({
       close: () => undefined,
@@ -132,6 +136,7 @@ test('recording refusals return safe outcomes without an Event ID', async () => 
     const body = JSON.stringify({ ...discoverRequest, method, params: { ...discoverRequest.params, name } });
     for (const [kind, message] of cases) {
       outcome = kind;
+      const diagnosticStart = diagnostics.length;
       const response = await discover(ports.mcp, token, { headers, body });
       expect(response.status).toBe(200);
       expect(response.body.includes(marker)).toBe(false);
@@ -140,13 +145,19 @@ test('recording refusals return safe outcomes without an Event ID', async () => 
         result: { isError: true, content: [{ type: 'text', text: message }] },
       });
       expect(decoded).not.toHaveProperty('result.structuredContent');
+      if (kind === 'exception') exceptionDiagnostics = diagnostics.slice(diagnosticStart);
     }
     expect(calls).toBe(cases.length);
   } finally {
     stop.abort();
     await serving;
+    await httpPorts(ports.mcp, ports.health);
   }
-  await httpPorts(ports.mcp, ports.health);
+  const failures = exceptionDiagnostics.filter((entry) => entry[2] === 'server.connection.error');
+  expect(failures.length).toBe(1);
+  const expected = ['error', 'http', 'server.connection.error', { type: 'mcp_request_failed' }];
+  expect(JSON.stringify(failures[0]) === JSON.stringify(expected)).toBe(true);
+  expect(JSON.stringify(diagnostics).includes(marker)).toBe(false);
 });
 
 test('one Bearer credential accepts a case-insensitive scheme and multiple separating spaces', async () => {
