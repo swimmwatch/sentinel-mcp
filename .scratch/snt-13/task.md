@@ -1,6 +1,6 @@
 # SNT-13: Preserve subscriptions across restarts
 
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 **Route:** larger Task
 **Card:** [SNT-13](https://github.com/swimmwatch/sentinel-mcp/issues/13)
@@ -163,6 +163,12 @@ Compared `origin/main` `8b27f1243cca2c95eda861a52ed00c6b3e13c9d2` with Task `85d
 
 The SNT-14 wording is a proposal only. Applying it requires separate owner approval and does not change scope, blockers or order. The read step does not open a pull request or merge.
 
+## Final outcome
+
+- The resolved status takes effect on `main` only after merge. All six tickets are resolved. Sentinel MCP owns one private SQLite subscription store, preserves validated state across restart and applies numbered migrations after verifying a private pre-change copy. The stopped-core command ends subscriptions and records the local access cutoff atomically. Owner-only modern HTTP advertises `server.test` with strict input and no production callback destinations; stdio and public resource metadata retain their prior behavior. Event sending, queues, watcher execution and deployment are outside SNT-13.
+- Current base `8b27f1243cca2c95eda861a52ed00c6b3e13c9d2`; exact code checked by the full offline gate and both closed review axes: `bb83a784a7cbfc95a59b98097138c060faeb8000` (**524 unit/integration + 28 distribution**). The separate [installed-package functional check](#functional-check-offline-installed-package) ran on Task HEAD `0e3b4f75508dbd43d90d2ab3fb81999de8ac285f`: **28/28**, then **2/2** and **1/1** supplemental cases, with the last repeated for the protocol receipt. The [open-card read](#reconcile-open-cards-read) was published at `e9384dfa440340d8019ccfc1730c4c231752c049`. Later changes are Task records only; product inputs are unchanged. Git whitespace and Conventional Commit checks are the record-only gate.
+- Synthetic Linux evidence covers native migration and persisted revocation, restart, the common pre-body owner gate, safe diagnostics and clean shutdown. It does not show real sign-in, a live provider or callback, delivery, a deployed installation, image runtime or recovery after a device failure. The [SNT-14 proposal](#reconcile-open-cards-read) requires separate owner approval before any card change and does not block this Task. Publish hosted CI results in the pull request; stop before merge for Dot's verification.
+
 ## Comments
 
 - 2027-01-02: Verified the clean base, board readiness, closed blocker, and absence of an existing claim. No subagents used.
@@ -176,3 +182,4 @@ The SNT-14 wording is a proposal only. Applying it requires separate owner appro
 - 2027-01-02: Integrated and verified G4 and the whole Task, resolved ticket 06, and stopped at 6/6 before functional acceptance.
 - 2027-01-02: Completed the separate offline installed-package functional check on the approved candidate; stopped before pull request or merge.
 - 2027-01-02: Reconciled all 45 other open cards, recorded one reviewed proposal, and stopped before card correction, pull request or merge.
+- 2027-01-02: Recorded the final outcome for the closing pull request. The status becomes effective only on main.
