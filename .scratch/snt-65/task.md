@@ -207,3 +207,56 @@ At **2027-01-02 15:42:15 MSK (UTC+03:00)** the owner approved Prettier plus a co
 - Final offline `npm run check` — **379 unit/integration + 13 installed cases**, exit 0. This includes **74 configured lint-policy, 13 compound-condition and 77 documentation cases**. Both `npm run format` passes preserved every tracked byte; expected red, guard-off, parser/configuration refusal and ordinary-lint independence were retained. Git whitespace and Conventional Commit checks, exact context offline install/build (**16+4**), and local `npm run security` and `npm run lint:workflows` all exited 0. The dependency audit reported zero advisories and 217 verified registry signatures. These are local workflow commands, not hosted CI.
 - The separate installed check at `2d7c3a0` remains intact. For this checkpoint it was repeated independently on `5584517`: offline build, pack, same-archive install, 13 cases and two supplemental observations all exited 0. New archive SHA-256 `feab4cdcc694b6e96753f77304d6b7eee08ca086e97596cdfc66dca0c822eb84`; same archive verified at install. Installed manifest SHA-256 `e0765f3871bff2085d3317098e9e743ee062dc500e80c016d89be528c96cdf8b`; installed CLI SHA-256 `cb3781ef4e7f8a1a0eb827a16b657b3865a396361169d4a66ddf8b69a4c8888b` still matches the earlier entry and current build. Same synthetic stdio, safe argument/settings refusals and owned HTTP readiness/discovery/drain observations; ports released. Independent readback confirmed identity, archive linkage and limits. No npm `.bin` invocation, installed non-owner HTTP check, Forms production consumer, native DB, live acceptance, image or deployment.
 - The exact diff, failed and successful attempts, before/after fixtures and reviewed evidence were retained by SHA-256. Only owned disposable build/consumer/cache resources and four integrated engineering worktrees/local branches were removed; the Task worktree, locked tools and private appendices remain. All eight implementation tickets remain resolved and the Task remains `claimed`. No PR, merge, card edit or SNT-13 resumption. After Dot verifies this checkpoint, separately read the proposed 13 affected owners and request approval of the exact correction list before any card write.
+
+## Open-card reconciliation read
+
+Dot directly verified engineering publication `fa07210c77f0158e9291dd8f0ff7f69fbacf5163` and its checked parent `55845177d9504c1ee445c2499a2721c28d476c06`. Merge step 2 read all **46 other open board cards**, with blockers and owner comments, using main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` already included. The [read record](reconcile-read.md) captures all **47 unique deferred rows / 64 assignments to 13 real open owners**, scope sources and exact independently reviewed Russian patches. **10 proposed / 36 with no patch / 0 unchecked.** No card changes were made.
+
+- SNT-12 — ok: independent installation and rollback/live proof remain.
+- SNT-13 — proposed: service Forms, typed native-storage boundary, known/unknown outcomes and safe reread; [exact patch](reconcile-read.md#snt-13--service-boundary-and-native-storage-evidence). G1 retained, G2+ held.
+- SNT-14 — proposed: owned formats, atomic Event/delivery and confirmed post-commit handoff; [exact patch](reconcile-read.md#snt-14--a17-t14-t16-t40-t41).
+- SNT-15 — proposed: distinguish unknown local result and lost ownership of one attempt; [exact patch](reconcile-read.md#snt-15--t16-t21-t22).
+- SNT-16 — ok: still real delivery, renewal and later acceptance.
+- SNT-17 — ok: acceptance and blocking live evidence remain separate.
+- SNT-18 — ok: still the milestone-wide audit, including G43.
+- SNT-19 — ok: T20/T31 don't add a cross-operation predicate; current cited design covers the same evaluation.
+- SNT-20 — ok: real reader comparisons are not replaced by lint or Forms.
+- SNT-21 — ok: polling, bounds and stop still belong to that owner.
+- SNT-22 — proposed: losing one settlement must not change another observation; [exact patch](reconcile-read.md#snt-22--t22).
+- SNT-23 — ok: delivery lifecycle and restart remain specified.
+- SNT-24 — proposed: service Forms and presence, stable pages at the real list; [exact patch](reconcile-read.md#snt-24--t18-t19).
+- SNT-25 — proposed: refuse a foreign association or bad metadata without a delivery write; [exact patch](reconcile-read.md#snt-25--t06). T19 conditional on actual history-query work.
+- SNT-26 — ok: operation deadlines and failure evidence remain.
+- SNT-27 — ok: milestone scope and blockers unchanged.
+- SNT-28 — ok: already inherits the current checklist.
+- SNT-29 — proposed: enforce the service Forms and write seam in direct calls; [exact patch](reconcile-read.md#snt-29--t18).
+- SNT-30 — proposed: browser-safe artifact and strict submission/service Forms; [exact patch](reconcile-read.md#snt-30--a07-t18).
+- SNT-31 — ok: inherited gateway and encoding scope, no new credential route.
+- SNT-32 — ok: deletion and access semantics unchanged.
+- SNT-33 — proposed: establish and verify first, equivalent, changed and stale revisions without choosing a new version policy; [exact patch](reconcile-read.md#snt-33--t30).
+- SNT-34 — ok: scenario and observation remain separate.
+- SNT-35 — ok: existing scope and list limits stand.
+- SNT-36 — ok: second-system acceptance remains conditional.
+- SNT-37 — ok: workflow-only scenario, no runtime delta.
+- SNT-38 — ok: isolation decision and real measurement remain separate.
+- SNT-39 — ok: synthetic evidence does not settle milestone acceptance.
+- SNT-40 — ok: inherited checklist and behavior conservation.
+- SNT-41 — ok: T22 already covered by launch and cleanup ownership; no new execution permission.
+- SNT-42 — ok: future execution scope unchanged.
+- SNT-43 — ok: separate isolation proof remains required.
+- SNT-44 — ok: future value transport stays in its own boundary.
+- SNT-45 — ok: scenario/command and version rules remain.
+- SNT-46 — ok: later actual acceptance remains separate.
+- SNT-47 — ok: inherits the checklist, no boundary change.
+- SNT-48 — ok: cited page-limit and result contracts still govern.
+- SNT-49 — ok: fake-core receiver proof is not real durable storage.
+- SNT-50 — ok: existing real write-before-reply contract governs.
+- SNT-51 — ok: owner still chooses and accepts the live scenario.
+- SNT-52 — ok: unchanged behavior and area review still governed by the linked checklist.
+- SNT-53 — proposed: failure ordering, verified private WAL-inclusive copy and preservation of the unreadable original; [exact patch](reconcile-read.md#snt-53--t21-t35).
+- SNT-54 — ok: separate candidate installation remains.
+- SNT-55 — ok: milestone acceptance and owner publication decision remain distinct.
+- SNT-56 — ok for SNT-65: whole-project review inherits the checklist. The prior wording on critical findings is separately noted, not silently corrected.
+- SNT-57 — ok: owner release decision and current notes guidance already cover the applicable scope; optional gate rules are not authorization to create a gate.
+
+Independent review narrowed proposed criteria and dropped duplicate or conditional wording (including SNT-19, 41 and 57). The [toolchain guide](../../docs/engineering/toolchain.md#deferred) wrongly still listed Streamable HTTP as deferred; docs-only commit `b4be3d8ce0af7106bcb960889f51b71fa71ae32b` corrected it against the existing transport contract and prior installed receipt. Scoped Prettier, 77 documentation cases and Git checks exited 0; no product check, real service, hosted CI or merge was run for this read. The candidate snapshots and read reports were retained by hash in protected Task QA. Restricted source appendices, prior product and engineering receipts remain intact. Exact wording and card list require owner approval in a separate step. No PR, merge, deploy, blocker/card edit, or SNT-13 G2+ resumption. The Task is still `claimed`.
