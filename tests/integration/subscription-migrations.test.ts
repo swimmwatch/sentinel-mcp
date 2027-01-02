@@ -41,6 +41,15 @@ CREATE TABLE subscriptions (
   CHECK ((previous_secret IS NULL) = (previous_secret_expires_at IS NULL))
 ) STRICT;
 PRAGMA user_version = 1;`;
+const versionTwo = `${versionOne}
+CREATE TABLE subscription_state (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  last_generation INTEGER NOT NULL CHECK (last_generation BETWEEN 0 AND 9007199254740991),
+  access_revoked_at_sec INTEGER CHECK (access_revoked_at_sec BETWEEN 0 AND 9007199254740991)
+) STRICT;
+INSERT INTO subscription_state (singleton, last_generation) VALUES (1, 0);
+PRAGMA user_version = 2;`;
+const committedState = 'UPDATE subscription_state SET last_generation = 18, access_revoked_at_sec = 9';
 const insertSubscription = `INSERT INTO subscriptions VALUES (?, 'fixture-owner', 'server.test', '{}',
   'https://callback.example.test/unused', 'fixture-value', 'previous-fixture-value', 30, 60, 10, ?)`;
 
@@ -63,20 +72,28 @@ test('startup creates the current owned schema without backing up a new store', 
   const store = openSubscriptionDatabase(path);
   try {
     expect(store.isReady()).toBe(true);
-    expect(store.write((database) => database.all('SELECT count(*) AS count FROM subscriptions'))).toEqual([
-      { count: 0 },
-    ]);
+    expect(store.readAccessCutoff()).toBeNull();
+    expect(
+      store.write((access) => [
+        access.all('SELECT * FROM subscriptions'),
+        access.all('SELECT * FROM events'),
+        access.all('SELECT * FROM first_attempts'),
+      ]),
+    ).toEqual([[], [], []]);
   } finally {
     store.close();
   }
   expect(readdirSync(dirname(path))).toEqual([basename(path)]);
-  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
 });
 
-function walFixture(path: string, options: { extraSql?: string; includeShm?: boolean } = {}): void {
+function walFixture(
+  path: string,
+  options: { extraSql?: string; includeShm?: boolean; schema?: string } = {},
+): void {
   const source = selection();
   using database = fixture(source);
-  database.exec(`${versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
+  database.exec(`${options.schema ?? versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
   database.prepare(insertSubscription).run('fixture-subscription', 7);
   if (options.extraSql) database.exec(options.extraSql);
   copyFileSync(source, path);
@@ -92,6 +109,45 @@ function walFixture(path: string, options: { extraSql?: string; includeShm?: boo
 function storedSubscriptions(database: DatabaseSync) {
   return database.prepare('SELECT * FROM subscriptions ORDER BY id').all();
 }
+
+function readEventState(path: string) {
+  const store = openSubscriptionDatabase(path);
+  try {
+    expect(store.isReady()).toBe(true);
+
+    return store.write((access) => access.all('SELECT * FROM event_state'));
+  } finally {
+    store.close();
+  }
+}
+
+test('startup backs up committed v2 WAL state and keeps one installation identity on repeat open', () => {
+  const path = selection();
+  walFixture(path, { extraSql: committedState, includeShm: true, schema: versionTwo });
+  const state = readEventState(path);
+  expect(state).toHaveLength(1);
+  expect(state[0]).toMatchObject({ singleton: 1, last_sequence: 0, last_recorded_at_ms: null });
+  expect(state[0]?.installation_id).toMatch(/^[0-9a-f]{32}$/);
+
+  const copy = `${path}.pre-v3.sqlite`;
+  const saved = readFileSync(copy);
+  const copyMode = statSync(copy).mode;
+  expect(process.platform === 'win32' || (copyMode & 0o777) === 0o600).toBe(true);
+  expect(storedVersion(copy)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
+  {
+    using prior = new DatabaseSync(copy, { readOnly: true });
+    using upgraded = new DatabaseSync(path, { readOnly: true });
+    expect(storedSubscriptions(prior)).toMatchObject([{ id: 'fixture-subscription', generation: 7 }]);
+    expect(storedSubscriptions(upgraded)).toEqual(storedSubscriptions(prior));
+    const cutoff = 'SELECT last_generation, access_revoked_at_sec FROM subscription_state';
+    expect(prior.prepare(cutoff).get()).toEqual({ last_generation: 18, access_revoked_at_sec: 9 });
+    expect(upgraded.prepare(cutoff).get()).toEqual(prior.prepare(cutoff).get());
+  }
+  expect(readEventState(path)).toEqual(state);
+  expect(readFileSync(copy).equals(saved)).toBe(true);
+  expect(readdirSync(dirname(path)).sort()).toEqual([basename(path), basename(copy)].sort());
+});
 
 test.each([false, true])(
   'the HTTP command migrates and retains committed WAL rows (ordinary SHM: %s)',
@@ -112,7 +168,7 @@ test.each([false, true])(
     const copyMode = statSync(copy).mode;
     expect(process.platform === 'win32' || (copyMode & 0o777) === 0o600).toBe(true);
     expect(storedVersion(copy)).toBe(1);
-    expect(storedVersion(path)).toBe(2);
+    expect(storedVersion(path)).toBe(3);
     {
       using prior = new DatabaseSync(copy, { readOnly: true });
       using migrated = new DatabaseSync(path, { readOnly: true });
@@ -120,8 +176,11 @@ test.each([false, true])(
         { id: 'fixture-subscription', generation: 7, previous_secret_expires_at: 30 },
       ]);
       expect(storedSubscriptions(migrated)).toEqual(storedSubscriptions(prior));
-      expect(migrated.prepare('SELECT last_generation FROM subscription_state').get()).toEqual({
+      expect(
+        migrated.prepare('SELECT last_generation, access_revoked_at_sec FROM subscription_state').get(),
+      ).toEqual({
         last_generation: 7,
+        access_revoked_at_sec: null,
       });
     }
     const repeat = start(['--http'], env);
@@ -131,6 +190,65 @@ test.each([false, true])(
     await probeFreePorts(ports);
   },
 );
+
+test('one exact Event and its first attempts survive the end and replacement of a subscription', () => {
+  const path = selection();
+  const body = '{ "summary": "synthetic Event 🟩" }\n';
+  const event = "INSERT INTO events VALUES (?, 'server.test', 60001, ?)";
+  const attempt = "INSERT INTO first_attempts VALUES ('synthetic-event', ?, ?, 'unstarted')";
+  const store = openSubscriptionDatabase(path);
+  try {
+    store.write((access) => {
+      access.exec(committedState);
+      access.run(insertSubscription, 'fixture-subscription', 7);
+      access.run(insertSubscription, 'another-subscription', 8);
+      access.run(event, 'synthetic-event', body);
+      access.run(attempt, 'fixture-subscription', 7);
+      access.run(attempt, 'another-subscription', 8);
+      expect(() => access.run(attempt, 'other-id', 7)).toThrow('UNIQUE constraint failed');
+      expect(() => access.run(event, 'synthetic-event', body)).toThrow('UNIQUE constraint failed');
+      const oversized = `{"fixture":"${'🟩'.repeat(65_536)}"}`;
+      expect(() => access.run(event, 'oversized-event', oversized)).toThrow('CHECK constraint failed');
+      access.run('UPDATE event_state SET last_sequence = 1, last_recorded_at_ms = 60001');
+    });
+    store.revokeAccess(10);
+    store.write((access) => {
+      access.run(insertSubscription, 'fixture-subscription', 19);
+      access.run('UPDATE subscription_state SET last_generation = 19');
+    });
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path, 'existing');
+  try {
+    expect(reopened.readAccessCutoff()).toBe(10);
+    expect(reopened.write((access) => access.all('SELECT * FROM events'))).toEqual([
+      { event_id: 'synthetic-event', name: 'server.test', occurred_at_ms: 60_001, body },
+    ]);
+    expect(
+      reopened.write((access) => access.all('SELECT * FROM first_attempts ORDER BY subscription_generation')),
+    ).toEqual([
+      {
+        event_id: 'synthetic-event',
+        subscription_id: 'fixture-subscription',
+        subscription_generation: 7,
+        state: 'unstarted',
+      },
+      {
+        event_id: 'synthetic-event',
+        subscription_id: 'another-subscription',
+        subscription_generation: 8,
+        state: 'unstarted',
+      },
+    ]);
+    expect(
+      reopened.write((access) => access.all('SELECT last_sequence, last_recorded_at_ms FROM event_state')),
+    ).toEqual([{ last_sequence: 1, last_recorded_at_ms: 60_001 }]);
+  } finally {
+    reopened.close();
+  }
+});
 
 function nativeExecutor() {
   const method: unknown = Reflect.get(DatabaseSync.prototype, 'exec');
@@ -165,7 +283,7 @@ test('a failed early native acquisition lets startup retry a pristine new select
   } finally {
     recovered.close();
   }
-  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
 });
 
 test.each(['changed file', 'surviving side file', 'unconfirmed close'])(
@@ -228,7 +346,7 @@ test('a confirmed first-migration rollback on a new selection allows ordinary st
     recovered.close();
   }
   expect(readdirSync(dirname(path))).toEqual([basename(path)]);
-  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
 });
 
 test('failed initialization does not remove a replacement at the selected path', () => {
@@ -345,7 +463,7 @@ test('unknown first-migration confirmation preserves a newly committed supported
   } finally {
     recovered.close();
   }
-  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
   expect(storedVersion(`${path}.pre-v2.sqlite`)).toBe(1);
 });
 
@@ -409,27 +527,75 @@ async function observeRefusal(path: string, reason: 'storage_unusable' | 'storag
 
 test('losing migration commit confirmation does not make the command ready or repeat the migration', async () => {
   const path = selection();
-  walFixture(path);
-  const fault = loseCommitConfirmation(path, 2);
+  walFixture(path, { extraSql: committedState, schema: versionTwo });
+  const fault = loseCommitConfirmation(path, 3);
   try {
     await observeRefusal(path, 'storage_write_failed');
   } finally {
     fault.restore();
   }
   expect(fault.count()).toBe(1);
-  const copy = `${path}.pre-v2.sqlite`;
+  const copy = `${path}.pre-v3.sqlite`;
   const saved = readFileSync(copy);
+  const stateBeforeRecovery = (() => {
+    using native = new DatabaseSync(path, { readOnly: true });
+
+    return native.prepare('SELECT * FROM event_state').all();
+  })();
   const recovered = openSubscriptionDatabase(path);
   try {
+    expect(recovered.readAccessCutoff()).toBe(9);
     expect(recovered.write((access) => access.all('SELECT id FROM subscriptions'))).toEqual([
       { id: 'fixture-subscription' },
     ]);
+    expect(recovered.write((access) => access.all('SELECT * FROM event_state'))).toEqual(stateBeforeRecovery);
     expect(recovered.isReady()).toBe(true);
   } finally {
     recovered.close();
   }
-  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(path)).toBe(3);
   expect(readFileSync(copy).equals(saved)).toBe(true);
+});
+
+test('a confirmed v3 rollback preserves the prior store and its verified copy', () => {
+  const path = selection();
+  walFixture(path, { extraSql: committedState, schema: versionTwo });
+  const nativeExec = nativeExecutor();
+  const exec = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+    this: DatabaseSync,
+    sql,
+  ) {
+    if (this.location() === path && sql === 'COMMIT') {
+      const version = this.prepare('PRAGMA user_version').get()?.user_version;
+      if (version === 3) nativeExec(this, 'INSERT INTO event_state SELECT * FROM event_state');
+    }
+    nativeExec(this, sql);
+  });
+  try {
+    expect(() => openSubscriptionDatabase(path)).toThrow(
+      expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }),
+    );
+  } finally {
+    exec.mockRestore();
+  }
+
+  const copy = `${path}.pre-v3.sqlite`;
+  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(copy)).toBe(2);
+  using native = new DatabaseSync(path, { readOnly: true });
+  using prior = new DatabaseSync(copy, { readOnly: true });
+  expect(
+    native
+      .prepare("SELECT name FROM sqlite_schema WHERE name IN ('events', 'event_state', 'first_attempts')")
+      .all(),
+  ).toEqual([]);
+  expect(storedSubscriptions(native)).toEqual(storedSubscriptions(prior));
+  expect(
+    native.prepare('SELECT last_generation, access_revoked_at_sec FROM subscription_state').get(),
+  ).toEqual({
+    last_generation: 18,
+    access_revoked_at_sec: 9,
+  });
 });
 
 test('a blocked backup destination refuses the command before changing the old store', async () => {
@@ -646,10 +812,23 @@ test('existing-only opening does not initialize or migrate', () => {
   expectUntouched(path, before);
 });
 
+test('startup refuses v2 with an invalid generation watermark in committed WAL before making a copy', () => {
+  const path = selection();
+  walFixture(path, { extraSql: 'UPDATE subscription_state SET last_generation = 6', schema: versionTwo });
+  const before = snapshot(path);
+  expect(() => openSubscriptionDatabase(path)).toThrow('storage_unusable');
+  expectUntouched(path, before);
+});
+
 test.each([
   "INSERT INTO subscriptions VALUES ('fixture-subscription', 'fixture-owner', 'server.test', '{}', 'synthetic-url', 'fixture-value', NULL, NULL, 60, 10, 7)",
   'DELETE FROM subscription_state',
   'PRAGMA ignore_check_constraints = ON; UPDATE subscription_state SET access_revoked_at_sec = -1',
+  'DELETE FROM event_state',
+  "PRAGMA ignore_check_constraints = ON; UPDATE event_state SET installation_id = 'invalid'",
+  'PRAGMA ignore_check_constraints = ON; UPDATE event_state SET last_sequence = 1',
+  "PRAGMA foreign_keys = OFF; INSERT INTO first_attempts VALUES ('missing-event', 'fixture-subscription', 7, 'unstarted')",
+  "PRAGMA ignore_check_constraints = ON; INSERT INTO events VALUES ('large-event', 'server.test', 1, json_object('fixture', printf('%262144s', ' ')))",
 ])('refuses unverifiable preservation metadata without modifying it (%#)', (change) => {
   const path = selection();
   openSubscriptionDatabase(path).close();

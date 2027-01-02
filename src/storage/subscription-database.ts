@@ -18,7 +18,12 @@ import { constants, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { isAsyncFunction, isPromise } from 'node:util/types';
 import { CleanupError } from '#src/lifecycle/resources';
 import { StorageError, StorageWriteError } from '#src/storage/failure';
-import { currentVersion, migrations, supportedVersion } from '#src/storage/subscription-migrations';
+import {
+  currentVersion,
+  migrations,
+  type SupportedVersion,
+  supportedVersion,
+} from '#src/storage/subscription-migrations';
 import { subscriptionColumns, subscriptionFrom } from '#src/storage/subscription-record';
 
 const privateFileMode = 0o600;
@@ -43,7 +48,7 @@ interface FreshFile {
   readonly version: 0;
   readonly created: BigIntStats;
 }
-type PreparedFile = FreshFile | { path: string; version: 1 | 2; shm: BigIntStats | undefined };
+type PreparedFile = FreshFile | { path: string; version: SupportedVersion; shm: BigIntStats | undefined };
 
 function isPrivate(info: Stats | BigIntStats, uid: number | undefined): boolean {
   // Node does not expose Windows ACLs; there the operator must provision the private directory.
@@ -148,7 +153,7 @@ function setExclusiveMode(database: DatabaseSync): void {
   database.exec('PRAGMA trusted_schema = OFF');
 }
 
-function verifySchema(database: DatabaseSync): 1 | 2 {
+function verifySchema(database: DatabaseSync): SupportedVersion {
   const version = supportedVersion((sql) => database.prepare(sql).all());
   if (version === undefined) throw new StorageError('storage_unusable');
 
@@ -202,7 +207,7 @@ function verifyWalIndex(path: string, snapshot: string): void {
   if (!rightVersion || !rightWal) throw new StorageError('storage_unusable');
 }
 
-function verifyDetached(path: string, { wal, shm }: ReturnType<typeof inventory>): 1 | 2 {
+function verifyDetached(path: string, { wal, shm }: ReturnType<typeof inventory>): SupportedVersion {
   using directory = mkdtempDisposableSync(join(dirname(path), '.sentinel-inspect-'));
   const snapshot = join(directory.path, 'database.sqlite');
   copyFileSync(path, snapshot);
@@ -219,8 +224,8 @@ function verifyDetached(path: string, { wal, shm }: ReturnType<typeof inventory>
   return version;
 }
 
-function preflight(path: string, files: ReturnType<typeof inventory>): 1 | 2 {
-  let version: 1 | 2;
+function preflight(path: string, files: ReturnType<typeof inventory>): SupportedVersion {
+  let version: SupportedVersion;
   try {
     using probe = new DatabaseSync(path, { readOnly: true, timeout: 0 });
     setExclusiveMode(probe);
