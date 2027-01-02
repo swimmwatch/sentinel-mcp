@@ -114,7 +114,7 @@ His command to take a Task is the request that [AGENTS.md](AGENTS.md#maintenance
 After every step and every ticket group Dot sends the owner one short message in Russian: the linked `task_id`, tickets done and all as `5/22`, what is done, what follows. At every scheduled check it sends one message with what is running and what remains, unless it reported within the interval. Neither waits for an answer.
 
 1. **Claim** (no skill): the [commands](docs/agents/workflow/commands.md#claim), a new worktree, the record with `Status: claimed` and the mode, the card moved. Done when the push created the branch and the number of runs is within the limit.
-2. **Prepare**, complex (`/grill-with-docs`) with its [text](docs/agents/workflow/steps.md#prepare). Research first: include the owner's comments, the glossary, `docs/adr/` and earlier work in `.scratch/`; reproduce a reported defect with a failing test or against the installed package. The [mode](#mode-of-a-task) says who answers and who confirms the shared understanding. Done when every question has an answer and the record holds facts, decisions and answers.
+2. **Prepare**, complex (`/grill-with-docs`) with its [text](docs/agents/workflow/steps.md#prepare) and, only for an explicitly authorized manual discussion with the owner, the [prompt supplement](#manual-discussions-with-the-owner). Research first: include the owner's comments, the glossary, `docs/adr/` and earlier work in `.scratch/`; reproduce a reported defect with a failing test or against the installed package. The [mode](#mode-of-a-task) says who answers and who confirms the shared understanding. Done when every question has an answer and the record holds facts, decisions and answers.
 3. **Specify**, complex (`/to-spec`) with its [text](docs/agents/workflow/steps.md#specify). Dot reads the file itself before it approves. Done when it is pushed and the owner has the summary, starting with who does what.
 4. **Cut**, complex (`/to-tickets`) with its [text](docs/agents/workflow/steps.md#cut-into-tickets). Dot approves the division after reading it. Done when the tickets cover the specification and are pushed.
 5. **Implement** (`/implement-spec`), once per group, with its [text](docs/agents/workflow/steps.md#implement-a-group). Done when no ticket is open and the review of the whole Task is clean.
@@ -132,6 +132,14 @@ After every step and every ticket group Dot sends the owner one short message in
 | `implement-spec`  | The integration branch is `task-<id>`; open no pull request. The ticket names the agreed test seams, so `tdd` asks nobody. A finished ticket gets `Status: resolved`. |
 | `implement`       | Use the named test seams and focused checks. Leave the full check and review to the Session.                                                                          |
 | `code-review`     | Give both reviewers the provider, model and effort of `reviewer`. Finish only when both reports are in and every finding has a severity.                              |
+
+### Manual discussions with the owner
+
+Only when the owner has explicitly authorized a manual specification or design discussion, Dot appends the supplement below to the Prepare (`/grill-with-docs`) prompt or to the prompt for an equivalent discussion with the owner. In those discussions it overrides any instruction to batch questions, including the one in the [linked Prepare text](docs/agents/workflow/steps.md#prepare) and any generic skill instruction. Do not edit the common skill or generated shared rules. This does not start a manual discussion, change the mode of a Task or affect the automatic queue. Routine decisions still follow [Who decides](#who-decides).
+
+> After research, before asking anything, briefly explain in plain Russian what problem is being solved, how it works now, the desired user-visible outcome, and the scope. Assume the owner has not read the card. Before each decision, explain the verified facts, why it matters, and a concrete everyday example where helpful. Explain two or three meaningful options and their actual differences, consequences, or tradeoffs. Recommend one and explain why; define unavoidable terms and avoid unexplained internal IDs or jargon.
+>
+> Ask exactly one decision at a time through the native `ask_user_question` tool (one question per request). Allow another answer, wait for the owner's answer, record it accurately, and adapt the next question. Do not repeat settled facts or ask technical trivia. Finish with a short agreed summary before specification. Existing approval rules remain.
 
 ## Route: small Task
 
