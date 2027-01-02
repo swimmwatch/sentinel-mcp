@@ -102,6 +102,68 @@ No Prepare decision remains open. Stop after publishing this record. No specific
 
 Both findings were identified by static review and were left outside the authorized G5 scope. Dot owns their disposition; neither is evidence of external traffic or delivery.
 
+## Separate installed-package functional check
+
+- Clean build input `517704f38f2d67e7eab6a2a6900ad1aaf0c67da7`, tree `439b8a935bbde55d938f92ef329b71d26ef66d81`, differs from reviewed G5 head `5ca752cee1dc36d178809d8062c5c7f92b40531b` only in G5 records. Main `9ae5d66ee813fae3b6d1fd0ab67240f9c19f9644` is included. Compiled file manifest (120 entries) SHA-256 `4daa6e29be86168b2b34acb25deb42af44c5f90ce3e0d028e34cef0acf3bfa0e`. The fresh offline installed-package check passed **11 selected cases** (11 not selected), exit 0 in **12.918 s**. One worker, at most two CPUs, Node 24.22.3/npm 11.19.1. All nine sanitized receipts were reverified by SHA-256; temporary SQLite state, package, consumer and build output were removed, and the fixture verified loopback port release.
+- The installed client read MCP identity and discovered the descriptor. Authorized `server_test` returned only the ID of the durable Event verified after shutdown; no subscriptions yielded zero attempts. The installed package refused callback-bearing operations, kept stdio unchanged, stopped cleanly on EOF and SIGTERM, and refused invalid input/settings without exposing planted values. The earlier G4/G5 in-process signature and rotation evidence is separate: the installed check neither sent nor verified a signed attempt. Real destination, connection-time checks and delivery are **deferred and unverified, not passed**.
+- Dot lists both earlier [Minors](#whole-task-minors-outside-g5) as non-blocking residual defensive validation limitations under [Review](../../WORKFLOW.md#review): inconsistent stored subscription ID checks and repeated names in damaged persisted JSON. Neither was reproduced or fixed. No Critical or Major finding is open. No owner acceptance, PR or merge is recorded here.
+
+## Reconcile open cards: read
+
+Compared `origin/main` `9ae5d66ee813fae3b6d1fd0ab67240f9c19f9644` with Task `517704f38f2d67e7eab6a2a6900ad1aaf0c67da7`; freshly fetched main was already included. The private board had 51 cards: six closed, this open Task excluded, and 44 other open cards read in full with blockers and all eight applicable owner comments. Eight researchers used `openai-codex/gpt-6.1-terra` at `medium`; one fresh reviewer used `openai-codex/gpt-6.2-sol` at `xhigh`. Results: **43 `ok`, one card with two `real` findings, zero `unchecked`**. The private snapshot and its hash manifest stay in local QA. No card, blocker or board state changed.
+
+- SNT-12: ok.
+- SNT-15: real — «Первая попытка уже идёт из очереди SNT-14» assumes an installed sending path, but the [local/installed split](spec.md#testing-decisions) and [current server guide](../../README.md#optional-loopback-http) leave callbacks closed. Replace the paragraph under «Что и зачем» with: «В SNT-14 первую подписанную попытку из сохранённой очереди проверили только на изолированном синтетическом стенде; штатный HTTP события не отправляет. SNT-15 добавляет обработку ожидающих доставок после перезапуска, повторы и видимый итог каждой доставки.»
+- SNT-15: real — «первую отправку — SNT-14» under «Заметки» may cause an implementer to skip real first-send verification. The [Events rules](../../docs/engineering/events.md#reaching-dot) distinguish the first attempt from a retry, and [the specification](spec.md#testing-decisions) does not count the fixture as real delivery. Replace that entire bullet with: «Из таблицы „Reaching Dot“ в `docs/engineering/events.md` здесь проверяются повтор с тем же номером, сроки и отказы, перезапуск с ожидающим событием и отзыв доступа. Подписки проверяет SNT-13, а отсутствие петли — SNT-23. Совпадение номера, сохранённое тело и подпись первой попытки SNT-14 проверил только на изолированном синтетическом стенде; реальная отправка не проверена.»
+- SNT-16: ok — the exact revision with SNT-15 is a future acceptance input, not a claim that deployment or delivery is ready.
+- SNT-17: ok.
+- SNT-18: ok.
+- SNT-19: ok.
+- SNT-20: ok.
+- SNT-21: ok.
+- SNT-22: ok.
+- SNT-23: ok.
+- SNT-24: ok.
+- SNT-25: ok.
+- SNT-26: ok.
+- SNT-27: ok.
+- SNT-28: ok.
+- SNT-29: ok.
+- SNT-30: ok.
+- SNT-31: ok.
+- SNT-32: ok.
+- SNT-33: ok.
+- SNT-34: ok.
+- SNT-35: ok.
+- SNT-36: ok.
+- SNT-37: ok.
+- SNT-38: ok.
+- SNT-39: ok.
+- SNT-40: ok.
+- SNT-41: ok.
+- SNT-42: ok.
+- SNT-43: ok.
+- SNT-44: ok.
+- SNT-45: ok.
+- SNT-46: ok.
+- SNT-47: ok.
+- SNT-48: ok.
+- SNT-49: ok.
+- SNT-50: ok.
+- SNT-51: ok.
+- SNT-52: ok.
+- SNT-53: ok.
+- SNT-54: ok.
+- SNT-55: ok.
+- SNT-56: ok.
+- SNT-57: ok.
+
+### Parent status and proposed handoff
+
+SNT-14 was separately read, not counted among the 44. If approved, replace its paragraph under «Что и зачем» with: «Авторизованный HTTP-клиент вызывает `server_test` и получает номер сохранённого тестового события. Номер подтверждает запись, а не доставку. Первую подписанную попытку проверили на изолированном синтетическом стенде; в штатном HTTP обратные вызовы остаются закрыты.» Replace the bullet beginning «Первая попытка сразу идёт из очереди в базе» under «Заметки» with: «На изолированном стенде первая попытка берётся из очереди в базе только после подтверждения записи и выхода из транзакции. Второго пути отправки нет. После повторного открытия базы можно найти незапущенную попытку; дальнейшая обработка очереди и повторы относятся к SNT-15.» Keep «Доставка уходит только на разрешённый адрес, проверенный в момент соединения.» exactly as written and unchecked.
+
+Recommend a separate partial PR with `Refs #14`, not `Closes #14`, for the local-only slice if authorized later. The record stays `claimed` and the issue stays open; a `Refs` merge would not close it or unblock SNT-15. Hand the remaining prerequisite to Dot for an owner decision: «Отдельно согласовать, какая задача отвечает за штатный путь обратного вызова и проверку разрешённого адреса при соединении. До отдельного согласования и проверки этот критерий SNT-14 остаётся открытым, а живую проверку SNT-16 не начинать.» This is not a request to change a blocker or authorize live work now.
+
 ## Comments
 
 - 2027-01-02: Claimed in automatic mode under the owner's queue instruction. The locked tool install succeeded offline with scripts disabled. Claim only; Prepare, implementation and product tests were not started.
@@ -111,3 +173,4 @@ Both findings were identified by static review and were left outside the authori
 - 2027-01-02: Completed G3/03–04, verified the final offline gate and both review readbacks, archived sanitized evidence and removed both merged local ticket worktrees. G4 did not start.
 - 2027-01-02: Completed G4/05, verified the final offline gate and both review readbacks, archived sanitized evidence and removed the merged local ticket worktree. G5 did not start.
 - 2027-01-02: Completed G5/06, verified the bounded offline gate and whole-Task reviews, listed the earlier Minors and removed the merged local ticket worktree. The separate product check did not start.
+- 2027-01-02: Verified the separate installed-package receipt, read the open board cards, and recorded proposed wording and the partial `Refs` route. The Task stays claimed; no issue edits, PR or merge.
