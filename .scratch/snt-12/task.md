@@ -69,6 +69,12 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - The focused documentation suite passed 77/77. The text walkthrough matched the recorded running, drain, refusal and metadata outcomes and kept SNT-10 synthetic HTTP, SNT-11 image and declaration evidence, and pending live results distinct. The required offline gate exited `0` (251 unit/integration and 11 distribution tests). Both fresh review axes found zero issues, and no corrections were required.
 - Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`. The sanitized implementer receipts were preserved and verified for Task cleanup. No separate product test, PR, live acceptance or G3 work started.
 
+## Implementation: G3 resolved (3/4)
+
+- [Ticket 03](issues/03-resource-and-rollback-decision.md#g3-integration-and-review) added only [resource evidence and the application-only rollback decision](../../docs/deployment.md#resource-evidence-and-application-only-rollback-decision). The G1/G2 guide prefix was preserved byte for byte. The corrected candidate was `1597dd91d476e58c262cd076e3fc9d1e7717fbe2` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`.
+- The focused documentation suite passed 77/77 and the text cases matched. The first and corrected required offline gates each exited `0` (251 unit/integration and 11 distribution tests). Standards raised one Minor about asking the owner after a permitted Sentinel-only rollback for a problem in another service; Spec found none. The same reviewers confirmed the correction and no regressions.
+- Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`; the same agents handled the correction and rechecks. Sanitized receipts were preserved and verified for Task cleanup. No real measurement, rollback, external access, PR, live acceptance or G4 work started.
+
 ## Comments
 
 - 2027-01-02: Recorded the automatic Claim on the larger Task route.
@@ -77,3 +83,4 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - 2027-01-02: Cut the approved documentation scope into four sequential slices with existing test seams. All live and owner-only acceptance remains pending. No implementation started.
 - 2027-01-02: Resolved ticket 01 after the focused checks, required offline gate and both zero-finding reviews. G1 is complete at 1/4; stopped before G2.
 - 2027-01-02: Resolved ticket 02 after the focused checks, required offline gate and both zero-finding reviews. G2 is complete at 2/4; stopped before G3.
+- 2027-01-02: Resolved ticket 03 after the focused checks, required offline gate rerun and both review readbacks. G3 is complete at 3/4; resource fit and observed rollback remain pending. Stopped before G4.

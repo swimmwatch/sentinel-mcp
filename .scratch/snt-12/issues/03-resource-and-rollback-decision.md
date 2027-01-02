@@ -6,7 +6,7 @@
 
 **Group:** G3.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and test seam
 
@@ -18,10 +18,10 @@
 
 ## Done when
 
-- [ ] The guide calls for comparable before/after aggregate capacity figures and Sentinel-only usage with units, distinguishes declared ceilings from observations, and leaves installation unaccepted if capacity is inadequate without inspecting or changing other services.
-- [ ] The later notice identifies the exact candidate, the verified Sentinel baseline or verified absence, and rollback ownership; reports carry only the allowed nonsecret evidence.
-- [ ] Failed checks or suspected impact lead only to restoring the known Sentinel app baseline, or removing only the candidate app after verified prior absence. An unknown baseline or impact on data, access or shared resources requires an owner decision instead.
-- [ ] The guide preserves the requirement for one later observed rollback with its outcome; it neither claims that rollback occurred nor introduces a data restore, operational procedure or real evidence capture.
+- [x] The guide calls for comparable before/after aggregate capacity figures and Sentinel-only usage with units, distinguishes declared ceilings from observations, and leaves installation unaccepted if capacity is inadequate without inspecting or changing other services.
+- [x] The later notice identifies the exact candidate, the verified Sentinel baseline or verified absence, and rollback ownership; reports carry only the allowed nonsecret evidence.
+- [x] Failed checks or suspected impact lead only to restoring the known Sentinel app baseline, or removing only the candidate app after verified prior absence. An unknown baseline or impact on data, access or shared resources requires an owner decision instead.
+- [x] The guide preserves the requirement for one later observed rollback with its outcome; it neither claims that rollback occurred nor introduces a data restore, operational procedure or real evidence capture.
 
 ## Rule-by-rule self-check
 
@@ -49,3 +49,10 @@
 
 - Against `bbbe1142c614ca95468dfdae19573877fdc0d2e4`, offline `npm ci --offline --ignore-scripts --no-audit --no-fund` exited `0` with separate empty user/global configs (216 packages). The existing documentation suite rerun exited `0` with 77/77 tests passed. The 7,723-byte G1/G2 prefix and Git whitespace checks passed.
 - The text walkthrough confirmed that an observed problem in another service calls for a permitted app-only rollback followed by asking the owner how to proceed. Unknown baseline or rollback affecting data, access or shared resources requires asking before any rollback. Suspected impact still calls for reporting without inspecting or changing the other service. No live action ran.
+
+## G3 integration and review
+
+- The first candidate `bbbe1142c614ca95468dfdae19573877fdc0d2e4` and corrected candidate `1597dd91d476e58c262cd076e3fc9d1e7717fbe2` were checked on `task-snt-12`, against main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` and the G2 head `d96c10d6991127b67f6c614b6194d95fa3df2774`. The complete 7,723-byte G1/G2 guide prefix remained unchanged.
+- On both candidates, the offline required repository gate `npm run check` exited `0`: type, lint and format checks passed, 251 unit/integration tests passed (including 77 documentation checks), and 11 distribution tests passed. Git whitespace and Conventional Commit checks passed. Dependency and workflow files were unchanged, so their conditional checks were not run.
+- Standards found one Minor: reporting an observed problem in another service did not explicitly require asking the owner after a permitted Sentinel-only rollback. Spec found no issues. The correction made that escalation explicit without relaxing the prior-baseline or shared-resource stops. Both original reviewers rechecked the exact correction: the Minor is closed and there are no regressions or open findings.
+- No actual measurements, rollout, rollback, external access, separate product test or image operation ran. Resource fit and the required observed rollback remain pending, as do the other live and owner-only acceptance criteria.
