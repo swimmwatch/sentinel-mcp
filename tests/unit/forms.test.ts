@@ -1,0 +1,652 @@
+import { expect, expectTypeOf, it } from 'vitest';
+import { child, defineForm, field, list } from '#src/forms/form';
+
+it('preserves present zero, false, empty and null and supplies trusted defaults on each run', () => {
+  interface Command {
+    text: string;
+    zero: number;
+    flag: boolean;
+    cleared: string | null;
+    fallback?: string;
+    untouched?: string;
+  }
+  interface Values extends Omit<Command, 'text'> {
+    text: number;
+  }
+  interface Context {
+    fallback: string;
+  }
+  const calls: string[] = [];
+  const form = defineForm<Command, Context, Values, Partial<Values>>({
+    fields: {
+      text: {
+        required: 'missing',
+        nullCode: 'not-null',
+        node: field<string, Context, number>({
+          clean: { codes: [], run: (text) => ({ kind: 'accept', value: text.length }) },
+        }),
+      },
+      zero: { required: 'missing', nullCode: 'not-null', node: field<number, Context>() },
+      flag: { required: 'missing', nullCode: 'not-null', node: field<boolean, Context>() },
+      cleared: {
+        required: 'missing',
+        nullable: true,
+        node: field<string, Context>({
+          filters: [
+            () => {
+              calls.push('cleared');
+              return 'changed';
+            },
+          ],
+        }),
+      },
+      fallback: {
+        optional: true,
+        nullCode: 'not-null',
+        default: ({ context }) => context.fallback,
+        node: field<string, Context>({
+          filters: [
+            () => {
+              calls.push('fallback');
+              return 'changed';
+            },
+          ],
+        }),
+      },
+      untouched: { optional: true, nullCode: 'not-null', node: field<string, Context>() },
+    },
+    clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+  });
+  const signal = new AbortController().signal;
+  const input = { text: '', zero: 0, flag: false, cleared: null };
+  const first = form.run(input, { fallback: 'first' }, signal);
+  expect(first).toEqual({
+    kind: 'valid',
+    value: { text: 0, zero: 0, flag: false, cleared: null, fallback: 'first' },
+  });
+  if (first.kind === 'valid') {
+    expectTypeOf(first.value.text).toEqualTypeOf<number | undefined>();
+    expectTypeOf<Command>().not.toMatchTypeOf<Partial<Values>>();
+    expectTypeOf<Partial<Values>>().not.toMatchTypeOf<Values>();
+  }
+  expect(form.run(input, { fallback: 'second' }, signal)).toEqual({
+    kind: 'valid',
+    value: { text: 0, zero: 0, flag: false, cleared: null, fallback: 'second' },
+  });
+  expect(calls).toEqual([]);
+});
+
+it('keeps named and child partial policies independent and runs typed conversion in order', () => {
+  interface Command {
+    entries?: readonly { amount: string; caption?: string }[];
+    required?: string;
+    skipped?: string;
+    fallback?: boolean;
+  }
+  interface Values {
+    entries: number;
+    required: string;
+    skipped: string;
+    fallback: boolean;
+  }
+  const calls: string[] = [];
+  const entry = defineForm<
+    { amount: string; caption?: string },
+    undefined,
+    { amount: number; caption: string },
+    number
+  >({
+    partial: true,
+    fields: {
+      amount: {
+        required: 'missing',
+        nullCode: 'not-null',
+        node: field<string, undefined, number>({
+          clean: {
+            codes: [],
+            run: (value) => {
+              calls.push('child field clean');
+              return { kind: 'accept', value: Number(value) };
+            },
+          },
+        }),
+      },
+      caption: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() },
+    },
+    clean: {
+      issues: [],
+      run: (value) => {
+        calls.push('child form clean');
+        return { kind: 'accept', value: value.amount ?? 0 };
+      },
+    },
+  });
+  const entries = list(child(entry), {
+    filters: [
+      (value) => {
+        calls.push('list filter');
+        return value;
+      },
+    ],
+    validators: [
+      {
+        codes: [],
+        run: (value) => {
+          calls.push('list validator');
+          return { kind: 'accept', value: value.slice(0, 1) };
+        },
+      },
+    ],
+    clean: {
+      codes: [],
+      run: (items) => {
+        expectTypeOf(items).toEqualTypeOf<number[]>();
+        calls.push('list clean');
+        return { kind: 'accept', value: items[0] ?? 0 };
+      },
+    },
+  });
+  const form = defineForm<Command, undefined, Values, Partial<Values>>({
+    partial: ['skipped'],
+    fields: {
+      entries: { optional: true, nullCode: 'not-null', node: entries },
+      required: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() },
+      skipped: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() },
+      fallback: {
+        optional: true,
+        nullCode: 'not-null',
+        default: () => {
+          calls.push('default');
+          return false;
+        },
+        node: field<boolean, undefined>(),
+      },
+    },
+    clean: {
+      issues: [],
+      run: (value) => {
+        calls.push('form clean');
+        return { kind: 'accept', value };
+      },
+    },
+  });
+  const signal = new AbortController().signal;
+  const first = form.run({ entries: [{ amount: '12' }, { amount: '21', caption: 'b' }] }, undefined, signal);
+  expect(first).toMatchObject({ kind: 'invalid', issues: [{ code: 'missing', path: ['required'] }] });
+  expect(first).not.toHaveProperty('value');
+  expect(calls).toEqual([
+    'list filter',
+    'list validator',
+    'child field clean',
+    'child form clean',
+    'list clean',
+    'default',
+    'form clean',
+  ]);
+  expect(form.run({ entries: [], required: '' }, undefined, signal)).toEqual({
+    kind: 'valid',
+    value: { entries: 0, required: '', fallback: false },
+  });
+  expect(entry.run({ amount: '5' }, undefined, signal)).toEqual({ kind: 'valid', value: 5 });
+});
+
+it.each([
+  [
+    'all-errors',
+    ['first', 'second', 'later', 'first', 'second', 'later', 'cross', 'whole'],
+    ['keep', 'keep', 'form'],
+    [0, 0, 0, 1, 1, 1, 1, undefined],
+  ],
+  ['first-per-field', ['first', 'first', 'cross', 'whole'], ['form'], [0, 1, 1, undefined]],
+  ['first-overall', ['first'], [], [0]],
+] as const)(
+  'collects ordered issues in %s mode throughout the tree',
+  (mode, codes, expectedVisits, indices) => {
+    const visits: string[] = [];
+    const entry = defineForm<{ text: string }, undefined, { text: string }, string>({
+      fields: {
+        text: {
+          required: 'missing',
+          nullCode: 'not-null',
+          node: field<string, undefined>({
+            validators: [
+              {
+                codes: ['first', 'second'],
+                run: () => ({
+                  kind: 'reject',
+                  value: 'discard',
+                  issues: [{ code: 'first' }, { code: 'second' }],
+                }),
+              },
+              {
+                codes: ['later'],
+                run: (value) => {
+                  visits.push(value);
+                  return { kind: 'reject', issues: [{ code: 'later' }] };
+                },
+              },
+            ],
+          }),
+        },
+      },
+      clean: { issues: [], run: ({ text }) => ({ kind: 'accept', value: text ?? '' }) },
+    });
+    const form = defineForm<
+      { entries: readonly { text: string }[]; fallback?: number },
+      undefined,
+      { entries: string[]; fallback: number },
+      object
+    >({
+      fields: {
+        entries: {
+          required: 'missing',
+          nullCode: 'not-null',
+          node: list(child(entry), {
+            clean: {
+              codes: [],
+              run: (value) => {
+                visits.push('list clean');
+                return { kind: 'accept', value };
+              },
+            },
+          }),
+        },
+        fallback: {
+          optional: true,
+          nullCode: 'not-null',
+          default: () => 0,
+          node: field<number, undefined>(),
+        },
+      },
+      clean: {
+        issues: [
+          { path: ['entries', '*', 'text'], code: 'cross' },
+          { path: [], code: 'whole' },
+        ],
+        run: (value) => {
+          expect(value).toEqual({ fallback: 0 });
+          visits.push('form');
+          return {
+            kind: 'reject',
+            issues: [{ path: ['entries', 1, 'text'], code: 'cross' }, { code: 'whole' }],
+          };
+        },
+      },
+    });
+    const result = form.run(
+      { entries: [{ text: 'keep' }, { text: 'keep' }] },
+      undefined,
+      new AbortController().signal,
+      mode,
+    );
+    expect(result.kind).toBe('invalid');
+    if (result.kind !== 'invalid') return;
+    expect(result.issues.map(({ code }) => code)).toEqual(codes);
+    expect(result.issues[0]?.path).toEqual(['entries', 0, 'text']);
+    expect(result.issues.map(({ path }) => path[1])).toEqual(indices);
+    expect(visits).toEqual(expectedVisits);
+    expect(result).not.toHaveProperty('value');
+  },
+);
+
+it.each([
+  ['silent', { kind: 'valid', value: 1 }, ['item', 'clean']],
+  ['issue', { kind: 'invalid', issues: [{ path: ['items'], code: 'container' }] }, []],
+  ['reject', { kind: 'invalid', issues: [{ path: ['items'], code: 'container' }] }, ['later']],
+] as const)('handles %s container validation before children', (stop, outcome, expectedVisits) => {
+  const visits: string[] = [];
+  const item = field<number, undefined>({
+    filters: [
+      (value) => {
+        visits.push('item');
+        return value;
+      },
+    ],
+  });
+  const node = list(item, {
+    validators: [
+      {
+        codes: ['container'],
+        run: () => {
+          if (stop === 'silent') return { kind: 'stop' };
+          return { kind: stop === 'issue' ? 'stop' : 'reject', issues: [{ code: 'container' }] };
+        },
+      },
+      {
+        codes: [],
+        run: (value) => {
+          visits.push('later');
+          return { kind: 'accept', value };
+        },
+      },
+    ],
+    clean: {
+      codes: [],
+      run: (value) => {
+        visits.push('clean');
+        return { kind: 'accept', value: value.length };
+      },
+    },
+  });
+  const form = defineForm<{ items: number[] }, undefined, { items: number }, number>({
+    fields: { items: { required: 'missing', nullCode: 'not-null', node } },
+    clean: { issues: [], run: ({ items }) => ({ kind: 'accept', value: items ?? 0 }) },
+  });
+  const result = form.run({ items: [7] }, undefined, new AbortController().signal);
+  expect(result).toMatchObject(outcome);
+  expect(visits).toEqual(expectedVisits);
+});
+
+it('keeps only the first field-clean issue without truncating cross-clean aggregates in first-per-field mode', () => {
+  const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+    fields: {
+      text: {
+        required: 'missing',
+        nullCode: 'not-null',
+        node: field<string, undefined, string>({
+          clean: {
+            codes: ['field-a', 'field-b'],
+            run: () => ({ kind: 'reject', issues: [{ code: 'field-a' }, { code: 'field-b' }] }),
+          },
+        }),
+      },
+    },
+    clean: {
+      issues: [
+        { path: [], code: 'cross-a' },
+        { path: [], code: 'cross-b' },
+      ],
+      run: () => ({ kind: 'reject', issues: [{ code: 'cross-a' }, { code: 'cross-b' }] }),
+    },
+  });
+  const result = form.run({ text: 'text' }, undefined, new AbortController().signal, 'first-per-field');
+  expect(result).toMatchObject({
+    kind: 'invalid',
+    issues: [{ code: 'field-a' }, { code: 'cross-a' }, { code: 'cross-b' }],
+  });
+});
+
+it.each([
+  ['cancelled', { kind: 'cancelled' }],
+  ['failure', { kind: 'operational-failure', cancelled: false }],
+  ['mixed', { kind: 'operational-failure', cancelled: true }],
+  ['signal-reason', { kind: 'cancelled' }],
+] as const)('keeps %s distinct from validation and stops subsequent work', (scenario, outcome) => {
+  const stop = new AbortController();
+  const reason = new Error('synthetic stop');
+  const failure = new Error('synthetic failure');
+  const visits: string[] = [];
+  const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+    fields: {
+      text: {
+        required: 'missing',
+        nullCode: 'not-null',
+        node: field<string, undefined>({
+          validators: [
+            { codes: ['bad'], run: () => ({ kind: 'reject', issues: [{ code: 'bad' }] }) },
+            {
+              codes: ['later'],
+              run: (_, { signal }) => {
+                expect(signal).toBe(stop.signal);
+                if (scenario !== 'failure') stop.abort(reason);
+                if (scenario === 'signal-reason') signal.throwIfAborted();
+                if (scenario === 'failure' || scenario === 'mixed') throw failure;
+                return { kind: 'reject', issues: [{ code: 'later' }] };
+              },
+            },
+            {
+              codes: [],
+              run: (value) => {
+                visits.push('later');
+                return { kind: 'accept', value };
+              },
+            },
+          ],
+        }),
+      },
+    },
+    clean: {
+      issues: [],
+      run: () => {
+        visits.push('form');
+        return { kind: 'accept', value: '' };
+      },
+    },
+  });
+  const result = form.run({ text: 'test' }, undefined, stop.signal);
+  expect(result).toMatchObject(outcome);
+  expect(result).not.toHaveProperty('value');
+  expect(result).not.toHaveProperty('issues');
+  expect(JSON.stringify(result)).not.toContain('synthetic');
+  expect(visits).toEqual([]);
+});
+
+it('keeps catalog wildcards static, groups canonical issues and detaches both views', () => {
+  const explicit = { code: 'item', path: ['items', 0] };
+  const sourceCodes = ['item', 'item'];
+  const form = defineForm<{ items: string[] }, undefined, { items: string[] }, object>({
+    fields: {
+      items: {
+        required: 'missing',
+        nullCode: 'not-null',
+        node: list(
+          field<string, undefined>({
+            validators: [{ codes: sourceCodes, run: () => ({ kind: 'reject', issues: [explicit] }) }],
+          }),
+        ),
+      },
+    },
+    clean: {
+      issues: [{ code: 'cross', path: ['items', '*'] }],
+      run: () => ({ kind: 'reject', issues: [{ code: 'cross', path: ['items', 0] }] }),
+    },
+  });
+  const expectedCatalog = [
+    { path: ['items'], codes: ['missing', 'not-null'] },
+    { path: ['items', '*'], codes: ['cross', 'item'] },
+  ];
+  sourceCodes.push('late');
+  const catalog = form.catalog();
+  expect(catalog).toEqual(expectedCatalog);
+  const item = catalog[1];
+  if (item) item.codes.push('changed');
+  expect(form.catalog()).toEqual(expectedCatalog);
+  const result = form.run({ items: ['private-marker'] }, undefined, new AbortController().signal);
+  expect(result.kind).toBe('invalid');
+  if (result.kind !== 'invalid') return;
+  explicit.path[0] = 'changed';
+  const expectedIssues = [
+    { code: 'item', path: ['items', 0] },
+    { code: 'cross', path: ['items', 0] },
+  ];
+  expect(result.issues).toEqual(expectedIssues);
+  expect(result.issuesByPath).toEqual([{ path: ['items', 0], issues: expectedIssues }]);
+  expect(result.issuesByPath[0]?.issues[0]).not.toBe(result.issues[0]);
+  expect(JSON.stringify(result)).not.toContain('private-marker');
+});
+
+it.each(['undeclared', 'foreign', 'wildcard', 'empty', 'extra'] as const)(
+  'refuses %s callback issues as declaration failures',
+  (kind) => {
+    const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+      fields: {
+        text: {
+          required: 'missing',
+          nullCode: 'not-null',
+          node: field<string, undefined>({
+            validators: [
+              {
+                codes: ['known'],
+                run: () => ({
+                  kind: 'reject',
+                  issues:
+                    kind === 'empty'
+                      ? []
+                      : [
+                          {
+                            code: kind === 'undeclared' ? 'unknown' : 'known',
+                            path: [kind === 'foreign' ? 'other' : kind === 'wildcard' ? '*' : 'text'],
+                            ...(kind === 'extra' ? { message: 'do-not-expose' } : {}),
+                          },
+                        ],
+                }),
+              },
+            ],
+          }),
+        },
+      },
+      clean: { issues: [], run: () => ({ kind: 'accept', value: '' }) },
+    });
+    expect(form.run({ text: 'test' }, undefined, new AbortController().signal)).toEqual({
+      kind: 'declaration-failed',
+    });
+  },
+);
+
+it('does not retain mutable nested input or output from another run', () => {
+  const form = defineForm<
+    { nested: { count: number } },
+    undefined,
+    { nested: { count: number } },
+    { nested?: { count: number } }
+  >({
+    fields: {
+      nested: { required: 'missing', nullCode: 'not-null', node: field<{ count: number }, undefined>() },
+    },
+    clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+  });
+  const source = { nested: { count: 1 } };
+  const signal = new AbortController().signal;
+  const result = form.run(source, undefined, signal);
+  if (result.kind === 'valid' && result.value.nested) result.value.nested.count = 2;
+  expect(source.nested.count).toBe(1);
+  expect(form.run(source, undefined, signal)).toEqual({ kind: 'valid', value: { nested: { count: 1 } } });
+});
+
+it('treats inherited and null optional fields differently without running the default for null', () => {
+  const form = defineForm<{ text?: string | null }, undefined, { text: string | null }, string>({
+    fields: {
+      text: {
+        optional: true,
+        nullCode: 'not-null',
+        default: () => 'default',
+        node: field<string, undefined>(),
+      },
+    },
+    clean: { issues: [], run: ({ text }) => ({ kind: 'accept', value: text ?? 'absent' }) },
+  });
+  class Command {
+    get text(): string {
+      throw new Error('inherited field must not be read');
+    }
+  }
+  const signal = new AbortController().signal;
+  expect(form.run(new Command(), undefined, signal)).toEqual({ kind: 'valid', value: 'default' });
+  expect(form.run({ text: null }, undefined, signal)).toMatchObject({
+    kind: 'invalid',
+    issues: [{ code: 'not-null', path: ['text'] }],
+  });
+});
+
+it('refuses impossible declarations before invoking the form', () => {
+  const node = field<string, undefined>();
+  const define = (extra: object) =>
+    defineForm<{ text?: string }, undefined, { text: string }, object>({
+      fields: { text: { required: 'missing', nullCode: 'not-null', node } },
+      clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+      ...extra,
+    });
+  expect(() => define({ partial: ['absent'] })).toThrow('Invalid form declaration');
+  expect(() => define({ partial: { all: true, fields: ['text'] } })).toThrow('Invalid form declaration');
+  expect(() =>
+    define({ fields: { text: { required: 'missing', nullCode: 'not-null', default: () => 'x', node } } }),
+  ).toThrow('Invalid form declaration');
+  expect(() =>
+    define({
+      clean: {
+        issues: [{ path: ['text', 'unmapped'], code: 'bad' }],
+        run: () => ({ kind: 'accept', value: {} }),
+      },
+    }),
+  ).toThrow('Invalid form declaration');
+  expect(() => list(Object.assign(field<string, undefined>(), { optional: true }))).toThrow(
+    'Invalid form declaration',
+  );
+  expect(() => list(Object.assign(field<string, undefined>(), { default: () => 'x' }))).toThrow(
+    'Invalid form declaration',
+  );
+});
+
+it.each([null, undefined])('refuses %s as the default result for a non-nullable field', (invalid) => {
+  const extra: object = { default: () => invalid };
+  const form = defineForm<{ text?: string }, undefined, { text: string }, object>({
+    fields: { text: { optional: true, nullCode: 'not-null', node: field<string, undefined>(), ...extra } },
+    clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+  });
+  expect(form.run({}, undefined, new AbortController().signal)).toEqual({ kind: 'declaration-failed' });
+});
+
+it('requires separate cross-clean permissions and truncates its first-overall aggregate', () => {
+  type Clean = Parameters<
+    typeof defineForm<{ text: string }, undefined, { text: string }, string>
+  >[0]['clean'];
+  expectTypeOf<readonly [{ code: 'first'; path: readonly ['unknown'] }]>().not.toMatchTypeOf<
+    Clean['issues']
+  >();
+  const make = (emitAtRoot: boolean) =>
+    defineForm<{ text: string }, undefined, { text: string }, string>({
+      fields: { text: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() } },
+      clean: {
+        issues: [
+          { path: ['text'], code: 'first' },
+          { path: ['text'], code: 'second' },
+        ],
+        run: () => ({
+          kind: 'reject',
+          issues: [
+            { code: 'first', ...(emitAtRoot ? {} : { path: ['text'] as const }) },
+            { code: 'second', path: ['text'] },
+          ],
+        }),
+      },
+    });
+  const signal = new AbortController().signal;
+  expect(make(true).run({ text: 'good' }, undefined, signal)).toEqual({ kind: 'declaration-failed' });
+  expect(make(false).run({ text: 'good' }, undefined, signal, 'first-overall')).toMatchObject({
+    kind: 'invalid',
+    issues: [{ code: 'first', path: ['text'] }],
+  });
+  expect(make(false).run({ text: 'good' }, undefined, signal, 'first-per-field')).toMatchObject({
+    kind: 'invalid',
+    issues: [
+      { code: 'first', path: ['text'] },
+      { code: 'second', path: ['text'] },
+    ],
+  });
+});
+
+it('keeps nested list indices and output types through both conversions', () => {
+  const number = field<string, undefined, number>({
+    validators: [
+      {
+        codes: ['bad'],
+        run: (value) =>
+          value === '' ? { kind: 'reject', issues: [{ code: 'bad' }] } : { kind: 'accept', value },
+      },
+    ],
+    clean: { codes: [], run: (value) => ({ kind: 'accept', value: Number(value) }) },
+  });
+  const form = defineForm<{ rows: string[][] }, undefined, { rows: number[][] }, number[][]>({
+    fields: { rows: { required: 'missing', nullCode: 'not-null', node: list(list(number)) } },
+    clean: { issues: [], run: ({ rows }) => ({ kind: 'accept', value: rows ?? [] }) },
+  });
+  const signal = new AbortController().signal;
+  const valid = form.run({ rows: [['2'], ['3']] }, undefined, signal);
+  expect(valid).toEqual({ kind: 'valid', value: [[2], [3]] });
+  if (valid.kind === 'valid') expectTypeOf(valid.value).toEqualTypeOf<number[][]>();
+  expect(form.run({ rows: [['2'], ['']] }, undefined, signal)).toMatchObject({
+    kind: 'invalid',
+    issues: [{ code: 'bad', path: ['rows', 1, 0] }],
+  });
+  expect(form.catalog()).toContainEqual({ path: ['rows', '*', '*'], codes: ['bad'] });
+});
