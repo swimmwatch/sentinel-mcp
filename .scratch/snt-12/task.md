@@ -46,8 +46,20 @@ All pairs were verified in the model catalog at Claim. No later route was invoke
 
 **Prepare complete for the application documentation scope.** No material design question remains for independent specification; Q1 is an owner-only acceptance action, not an open design choice. All live and owner acceptance gates remain pending. The confirmed Prepare route was `openai-codex/gpt-6.2-sol` / `xhigh`; no subagents were used. No access files, credentials, scripts, live connectivity, sign-in, deployment, specification or implementation were used or started.
 
+## Cut: ticket map
+
+Dot read [the specification](spec.md) at `2c17f8170e6831ae7dff054e12880ade6b23f53f` and approved its independent application documentation scope. The four slices below are for review before implementation. Each future documentation implementer owns one section of the same guide; the sequence also ensures later sections can use the earlier ones instead of duplicating their rules.
+
+- **G1 — [01: Identify the application artifact and prerequisites](issues/01-application-artifact-prerequisites.md).** No direct blocker. Creates the guide and gives the operator a documented artifact and prerequisite decision. Covers stories 1–5.
+- **G2 — [02: Interpret local application evidence](issues/02-local-application-evidence.md).** Direct blocker: 01, which provides the artifact, application mode and guide. Adds the local interpretation and evidence rules. Covers stories 6, 7 and 11.
+- **G3 — [03: Decide whether to retain or roll back the application](issues/03-resource-and-rollback-decision.md).** Direct blocker: 02, whose application verdict and evidence rules feed the decision. Covers stories 8–11.
+- **G4 — [04: Keep live acceptance explicitly pending](issues/04-pending-live-acceptance.md).** Direct blocker: 03, which supplies the measurements and rollback conditions that the final acceptance section references. Covers stories 12–13 and preserves the specification's live criteria as pending.
+
+Progress is **0/4**. G1 is the documentation frontier after division review and a separate implementation step. No documentation ticket requires live access or an owner answer. The intended installation's readiness, compatibility, protection, health-port exclusion, resource measurements and observed rollback remain external live criteria. The owner alone connects and signs in after the live safety gate and performs Q1 only if an existing authorized non-owner test account under the owner's control is confirmed. No criterion is waived or credited. No guide implementation, pull request or card change is part of Cut.
+
 ## Comments
 
 - 2027-01-02: Recorded the automatic Claim on the larger Task route.
 - 2027-01-02: Recorded Prepare from the reviewed local sources and merged prerequisite evidence. Live verification and the owner-only acceptance remain pending; stopped before Specify.
 - 2027-01-02: Completed Prepare after Dot's readback. Recorded Q1 as a conditional owner-only acceptance action, not an approval or a passed check. Specify has not started.
+- 2027-01-02: Cut the approved documentation scope into four sequential slices with existing test seams. All live and owner-only acceptance remains pending. No implementation started.
