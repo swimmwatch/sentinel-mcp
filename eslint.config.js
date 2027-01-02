@@ -12,6 +12,7 @@ import regexp from 'eslint-plugin-regexp';
 import sonarjs from 'eslint-plugin-sonarjs';
 import tseslint from 'typescript-eslint';
 import { compoundConditions } from '#scripts/lint/compound-conditions';
+import { sourceBoundaries } from '#scripts/lint/source-boundaries';
 
 const hostExecution =
   'The MCP host must not execute code. Specify the isolation boundary first; see docs/engineering/imports.md.';
@@ -39,7 +40,9 @@ export default defineConfig([
       jsdoc,
       'no-secrets': noSecrets,
       perfectionist,
-      sentinel: { rules: { 'compound-conditions': compoundConditions } },
+      sentinel: {
+        rules: { 'compound-conditions': compoundConditions, 'source-boundaries': sourceBoundaries },
+      },
       sonarjs,
     },
     rules: {
@@ -93,6 +96,7 @@ export default defineConfig([
   {
     files: ['src/**/*.ts'],
     rules: {
+      'sentinel/source-boundaries': 'error',
       'no-console': 'error',
       'no-eval': 'error',
       'no-new-func': 'error',
