@@ -111,6 +111,58 @@ Prepare is complete. All four decisions are recorded with their sources and reas
 - Through the installed HTTP command, an owned synthetic v1 database migrated to v2 and retained both seeded rows and generation watermark 9. Native readback found a private `0600` pre-change v1 copy containing the same rows. The installed stopped-core `revoke-access` command exited 0 with `cli.revocation.committed`: native readback found zero subscriptions, unchanged generation watermark and the committed cutoff. After each of two subsequent starts, older synthetic issuance received 401 and later otherwise valid issuance received 200. This is installed-command persistence and local revocation evidence, not an installed positive callback subscription. The prior in-process synthetic SDK and native transaction tests remain separate evidence; they were not repeated as live or packaged callback checks.
 - Owned processes stopped, the existing provider fixture stopped, and MCP/health/provider port reuse was checked. Test cleanup removed disposable consumers, databases and backup copies; only sanitized results, synthetic wire evidence and local test code remain. The receipt hashes match. No real provider, credentials, accounts, callback, external application traffic, other platform, image runtime, device-crash behavior or deployment was verified. The Task stays `claimed` / `automatic`, **6/6 tickets resolved**. Stop here for Dot's review; no PR or merge.
 
+## Reconcile open cards: read
+
+Compared `origin/main` `8b27f1243cca2c95eda861a52ed00c6b3e13c9d2` with Task `85d57fa801bcd46d37d17ae5d6efa44c469b1aee`. The freshly fetched main was already included; no integration or new product gate was needed. The installed-package receipts above were verified by hash. A complete private-board snapshot and identical readback covered 51 cards: five closed, this open Task excluded, and 45 other open cards read. Every eligible card was read with its blockers and all owner comments (nine in total). Eight researchers and a fresh reviewer checked the results; 44 `ok`, one `real`, zero `unchecked`. No product defect was identified. No tracker changes were made.
+
+- SNT-12: ok.
+- SNT-14: real — the note «`server.test` и проверка подписки уже есть из SNT-13» can be read as a working subscription through the normal HTTP entry. The [approved callback boundary](#prepare-owner-decisions) and [Events guide](../../docs/engineering/events.md#what-exists) instead distinguish the HTTP descriptor and closed callback path from [isolated synthetic verification](../../tests/integration/http-events.test.ts#L127-L134). Replace only that bullet under «Заметки» with: «Задача определяет общий формат, номер и проверку событий. Из SNT-13 есть дескриптор `server.test` и проверка подписки на изолированном синтетическом стенде; в штатном HTTP адреса обратного вызова закрыты до подтверждения точного правила host/path. Следующие типы регистрируются здесь же.»
+- SNT-15: ok.
+- SNT-16: ok.
+- SNT-17: ok.
+- SNT-18: ok.
+- SNT-19: ok.
+- SNT-20: ok.
+- SNT-21: ok.
+- SNT-22: ok.
+- SNT-23: ok.
+- SNT-24: ok.
+- SNT-25: ok.
+- SNT-26: ok.
+- SNT-27: ok.
+- SNT-28: ok.
+- SNT-29: ok.
+- SNT-30: ok.
+- SNT-31: ok.
+- SNT-32: ok.
+- SNT-33: ok.
+- SNT-34: ok.
+- SNT-35: ok.
+- SNT-36: ok.
+- SNT-37: ok.
+- SNT-38: ok.
+- SNT-39: ok.
+- SNT-40: ok.
+- SNT-41: ok.
+- SNT-42: ok.
+- SNT-43: ok.
+- SNT-44: ok.
+- SNT-45: ok.
+- SNT-46: ok.
+- SNT-47: ok.
+- SNT-48: ok.
+- SNT-49: ok.
+- SNT-50: ok.
+- SNT-51: ok.
+- SNT-52: ok.
+- SNT-53: ok.
+- SNT-54: ok.
+- SNT-55: ok.
+- SNT-56: ok.
+- SNT-57: ok.
+
+The SNT-14 wording is a proposal only. Applying it requires separate owner approval and does not change scope, blockers or order. The read step does not open a pull request or merge.
+
 ## Comments
 
 - 2027-01-02: Verified the clean base, board readiness, closed blocker, and absence of an existing claim. No subagents used.
@@ -123,3 +175,4 @@ Prepare is complete. All four decisions are recorded with their sources and reas
 - 2027-01-02: Integrated and verified G3, resolved tickets 04 and 05, and stopped at 5/6 before G4.
 - 2027-01-02: Integrated and verified G4 and the whole Task, resolved ticket 06, and stopped at 6/6 before functional acceptance.
 - 2027-01-02: Completed the separate offline installed-package functional check on the approved candidate; stopped before pull request or merge.
+- 2027-01-02: Reconciled all 45 other open cards, recorded one reviewed proposal, and stopped before card correction, pull request or merge.
