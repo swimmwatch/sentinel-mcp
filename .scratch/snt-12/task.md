@@ -75,6 +75,13 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - The focused documentation suite passed 77/77 and the text cases matched. The first and corrected required offline gates each exited `0` (251 unit/integration and 11 distribution tests). Standards raised one Minor about asking the owner after a permitted Sentinel-only rollback for a problem in another service; Spec found none. The same reviewers confirmed the correction and no regressions.
 - Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`; the same agents handled the correction and rechecks. Sanitized receipts were preserved and verified for Task cleanup. No real measurement, rollback, external access, PR, live acceptance or G4 work started.
 
+## Implementation: G4 resolved (4/4 documentation only)
+
+- [Ticket 04](issues/04-pending-live-acceptance.md#g4-integration-and-whole-documentation-review) added only the [pending live and owner acceptance section](../../docs/deployment.md#pending-live-and-owner-acceptance); the G1–G3 prefix was preserved byte for byte. The corrected candidate was `f76eabe073a99e18d6f7d2ebb4626424c6c3c6b4` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`.
+- Focused documentation checks passed 77/77 and the prose comparison passed. The initial and corrected required offline gates each exited `0` (251 unit/integration and 11 distribution tests). Fresh whole-documentation review against main found one Standards Minor and two Spec Minors; a G4-only correction closed all three on the original reviewers' readbacks, with no regressions.
+- Roles: two implementers at `openai-codex/gpt-6.2-sol` / `high` for the initial and correction commits, and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`, who also checked the correction. Sanitized receipts were preserved and verified for Task cleanup.
+- The Task remains claimed. Live artifact and intended-platform compatibility, app readiness and applicable unauthenticated `401`, private access and protection, measured fit and observed rollback remain pending. The owner personally connects and signs in after the live safety gate; Dot visibility and the negotiated revision remain unobserved, and Q1 still requires the owner's personal check with the same existing authorized account if confirmed. No live operation, PR, merge to main, release or Task closure took place.
+
 ## Comments
 
 - 2027-01-02: Recorded the automatic Claim on the larger Task route.
@@ -84,3 +91,4 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - 2027-01-02: Resolved ticket 01 after the focused checks, required offline gate and both zero-finding reviews. G1 is complete at 1/4; stopped before G2.
 - 2027-01-02: Resolved ticket 02 after the focused checks, required offline gate and both zero-finding reviews. G2 is complete at 2/4; stopped before G3.
 - 2027-01-02: Resolved ticket 03 after the focused checks, required offline gate rerun and both review readbacks. G3 is complete at 3/4; resource fit and observed rollback remain pending. Stopped before G4.
+- 2027-01-02: Resolved ticket 04 after the focused checks, required offline gate rerun and both whole-documentation review readbacks. Documentation reached 4/4 only; the Task and all live acceptance remain open. Stopped after G4.

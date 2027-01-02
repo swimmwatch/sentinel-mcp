@@ -6,7 +6,7 @@
 
 **Group:** G4.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and test seam
 
@@ -18,10 +18,10 @@
 
 ## Done when
 
-- [ ] The guide lists intended-platform and artifact compatibility, preconnection local app readiness and `401`, the approved access path, health-port exclusion, fail-closed behavior on loss of that path, and safe operation or replacement as pending live criteria. If safety is unproved or failed, do not connect ChatGPT or accept deployment. There is no operational procedure for these checks.
-- [ ] The guide refers to the pending before/after measurements and one observed rollback, and does not substitute any earlier local or synthetic result for them.
-- [ ] The guide assigns personal connection and sign-in after the safety gate to the owner, and leaves both Dot seeing Sentinel and the observed ChatGPT protocol revision pending. No fallback or bridge is added or assumed.
-- [ ] The guide leaves PS-01 refusal pending unless the owner confirms and personally uses an existing authorized non-owner test account under the owner's control later. It does not assert such an account exists, authorize access or request credentials or account creation. Finishing the guide is not live acceptance.
+- [x] The guide lists intended-platform and artifact compatibility, preconnection local app readiness and `401`, the approved access path, health-port exclusion, fail-closed behavior on loss of that path, and safe operation or replacement as pending live criteria. If safety is unproved or failed, do not connect ChatGPT or accept deployment. There is no operational procedure for these checks.
+- [x] The guide refers to the pending before/after measurements and one observed rollback, and does not substitute any earlier local or synthetic result for them.
+- [x] The guide assigns personal connection and sign-in after the safety gate to the owner, and leaves both Dot seeing Sentinel and the observed ChatGPT protocol revision pending. No fallback or bridge is added or assumed.
+- [x] The guide leaves PS-01 refusal pending unless the owner confirms and personally uses an existing authorized non-owner test account under the owner's control later. It does not assert such an account exists, authorize access or request credentials or account creation. Finishing the guide is not live acceptance.
 
 ## Rule-by-rule self-check
 
@@ -53,4 +53,11 @@
 
 - Correction base: `96815c66529bf9e635c65ebafed9485cbb7dc125`. Compared the guide against the exact 11,753-byte G1–G3 version at `8de0f79534595b7de57df6b28637f1dcacb3fdc8`; the prefix, including the original local HTTP wording, was unchanged. Git whitespace checks passed.
 - Offline `npm ci --offline --ignore-scripts --no-audit --no-fund --logs-max=0` exited `0` with separate absent user and global configs (216 packages). The existing documentation suite rerun exited `0` (one file, 77/77 tests); `prettier --check docs/deployment.md` exited `0`. Sanitized receipts were kept separately from earlier attempts; disposable dependencies and temporary files were removed.
-- The manual comparison confirmed header and admission refusals cannot count as authentication, private inbound health-port exclusion does not demonstrate fail-closed outbound safety, and Q1 requires the owner to actually use the same confirmed account. No new test, probe, access, account action or live result. The checklist and status remain open for the coordinator.
+- The manual comparison confirmed header and admission refusals cannot count as authentication, private inbound health-port exclusion does not demonstrate fail-closed outbound safety, and Q1 requires the owner to actually use the same confirmed account. No new test, probe, access, account action or live result. The implementer left the checklist and status open for coordinator verification.
+
+## G4 integration and whole-documentation review
+
+- The first candidate `96815c66529bf9e635c65ebafed9485cbb7dc125` and corrected candidate `f76eabe073a99e18d6f7d2ebb4626424c6c3c6b4` were checked on `task-snt-12`, against main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` and the G3 head `8de0f79534595b7de57df6b28637f1dcacb3fdc8`. The complete 11,753-byte G1–G3 guide prefix remained unchanged.
+- Both required offline `npm run check` runs exited `0`: type, lint and format checks passed, 251 unit/integration tests passed (including 77 documentation checks), and 11 distribution tests passed on each candidate. Git whitespace and Conventional Commit checks passed. Dependency and workflow files were unchanged, so their conditional checks were not run.
+- Fresh whole-documentation review against main: Standards found one Minor (scope of `401`); Spec found two Minors (separate inbound and outbound protection, and require use of the same confirmed Q1 account). The G4-only correction addressed all three. Both original reviewers checked the exact correction: all findings closed, no regressions. No earlier guide section changed.
+- G4 resolves the final documentation ticket only. No live verification, actual installation, service access, sign-in, measurements, rollback, separate product test or image operation ran. All live and owner acceptance conditions remain pending. The Task is not resolved.
