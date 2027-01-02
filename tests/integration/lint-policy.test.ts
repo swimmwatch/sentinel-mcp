@@ -1,4 +1,5 @@
 import { ESLint } from 'eslint';
+import { format, resolveConfig } from 'prettier';
 import tseslint from 'typescript-eslint';
 import { expect, test } from 'vitest';
 
@@ -13,6 +14,87 @@ async function violatedRules(filePath: string, code: string, linter = eslint): P
   const results = await linter.lintText(code, { filePath });
   return results.flatMap(({ messages }) => messages.map(({ ruleId }) => ruleId));
 }
+
+const paddingRule = 'padding-line-between-statements';
+const paddingProbe = `export function readLabel(value: string): string {
+  let result: string;
+  try {
+    result = value.trim();
+  } catch {
+    return '';
+  }
+  return result;
+}
+
+export function wrapLabel(value: string): { value: string } {
+  const result = {
+    value,
+  };
+  return result;
+}
+`;
+
+test('adds only the missing runtime return gaps and keeps them after Prettier', async () => {
+  const filePath = 'src/nested/layout-probe.ts';
+  const prettierOptions = { ...(await resolveConfig(filePath)), filepath: filePath };
+  const formatted = await format(paddingProbe, prettierOptions);
+  expect(formatted).toBe(paddingProbe);
+  expect(await violatedRules(filePath, formatted)).toEqual([paddingRule, paddingRule]);
+
+  const withoutPadding = new ESLint({
+    overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [paddingRule]: 'off' } }],
+  });
+  expect(await violatedRules(filePath, formatted, withoutPadding)).toEqual([]);
+
+  const layoutFixer = new ESLint({
+    fix: true,
+    fixTypes: ['layout'],
+    overrideConfig: tseslint.configs.disableTypeChecked,
+  });
+  const [fixed] = await layoutFixer.lintText(formatted, { filePath });
+  const expected = paddingProbe
+    .replace('  }\n  return result;', '  }\n\n  return result;')
+    .replace('  };\n  return result;', '  };\n\n  return result;');
+  const fixedCode = fixed?.output ?? formatted;
+  expect(fixed?.messages).toEqual([]);
+  expect(fixedCode).toBe(expected);
+
+  const reformatted = await format(fixedCode, prettierOptions);
+  expect(reformatted).toBe(expected);
+  const [repeated] = await layoutFixer.lintText(reformatted, { filePath });
+  expect(repeated?.messages).toEqual([]);
+  expect(repeated?.output).toBeUndefined();
+});
+
+test('allows compact guards and returns outside the two runtime statement pairs', async () => {
+  const code = `export function readLabel(value: string): string {
+  if (!value) return '';
+  const trimmed = value.trim();
+  if (trimmed.length > 12) {
+    return trimmed.slice(0, 12);
+  }
+  return trimmed;
+}
+
+export function wrapLabel(value: string): string {
+  const result = {
+    value,
+  };
+  const copy = result.value;
+  return copy;
+}
+
+export const simple = (value: string): string => value.trim();
+`;
+  expect(await violatedRules('src/nested/layout-probe.ts', code)).toEqual([]);
+});
+
+test.each(['scripts/ci/layout-probe.ts', 'tests/unit/layout-probe.ts'])(
+  'leaves the same missing return gaps alone in %s',
+  async (filePath) => {
+    expect(await violatedRules(filePath, paddingProbe)).toEqual([]);
+  },
+);
 
 test.each([
   ['src/probe.ts', "import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n"],

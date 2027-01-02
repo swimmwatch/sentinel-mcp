@@ -138,4 +138,14 @@ export default defineConfig([
   },
   { files: ['tests/**/*.test.ts'], plugins: { vitest }, rules: vitest.configs.recommended.rules },
   prettier,
+  {
+    files: ['src/**/*.ts'],
+    rules: {
+      // ESLint removes this core layout rule in v11; migrate it when replacing the pinned tool.
+      'padding-line-between-statements': [
+        'error',
+        { blankLine: 'always', prev: ['try', 'multiline-const'], next: 'return' },
+      ],
+    },
+  },
 ]);

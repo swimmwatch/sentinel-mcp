@@ -200,6 +200,7 @@ function refuseAsyncResult(value: unknown): boolean {
   } catch {
     // Foreign thenables and malformed Promises that refuse intrinsic observation are unsupported.
   }
+
   return true;
 }
 
@@ -332,6 +333,7 @@ function compileChecks<Input, Context>(checks: Checks<Input, Context>) {
     }
     return walk.issues.length === previous ? { value } : undefined;
   };
+
   return { evaluate, codes: validators.flatMap(({ codes }) => [...codes]) };
 }
 
@@ -686,6 +688,7 @@ export function defineForm<Input extends object, Context, Values extends object,
     walk.issues.push(...(walk.mode === 'first-overall' ? approved.slice(0, 1) : approved));
     return undefined;
   };
+
   return {
     [engine]: { entries, evaluate },
     catalog: () => materializeCatalog(entries),
