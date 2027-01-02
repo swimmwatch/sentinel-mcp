@@ -413,10 +413,10 @@ test('a candidate whose native first-attempt claim was lost reaches no receiver'
     },
   };
 
-  expect(await runFirstTestEventAttempt(laterConsumer, service, receive)).toEqual({ kind: 'lost' });
+  expect((await runFirstTestEventAttempt(laterConsumer, service, receive, live)).kind).toBe('lost');
   expect(competingClaim).toBe('claimed');
   expect(receipts()).toBe(0);
-  expect(readUnstartedTestEvent(queue)).toEqual({ kind: 'empty' });
+  expect(readUnstartedTestEvent(queue).kind).toBe('empty');
 });
 
 test('revocation after native claim confirmation still refuses the isolated attempt', async () => {
@@ -433,8 +433,175 @@ test('revocation after native claim confirmation still refuses the isolated atte
     },
   };
 
-  expect(await runFirstTestEventAttempt(observedClaim, service, receive)).toEqual({ kind: 'ineligible' });
+  expect((await runFirstTestEventAttempt(observedClaim, service, receive, live)).kind).toBe('ineligible');
   expect(receipts()).toBe(0);
+});
+
+test.each(['not_committed', 'unknown'] as const)(
+  'a post-claim native expiry transition preserves its %s outcome without replay',
+  async (outcome) => {
+    const path = join(temporaryWorkspace(), 'database.sqlite');
+    const { database, queue, receive, receipts } = selectedFirstAttempt(path);
+    const expired = createSubscriptionService(
+      sqliteSubscriptions(database),
+      principal,
+      live,
+      () => start + minute,
+    );
+    if (outcome === 'not_committed') {
+      database.write((access) =>
+        access.run(`CREATE TEMP TRIGGER refuse_expiry BEFORE DELETE ON main.subscriptions
+          WHEN EXISTS (SELECT 1 FROM main.first_attempts WHERE state = 'indeterminate')
+          BEGIN SELECT RAISE(ABORT, 'Synthetic expiry rollback'); END`),
+      );
+    }
+    const fault =
+      outcome === 'unknown'
+        ? afterNativeCommit(
+            path,
+            (db) => !db.prepare('SELECT 1 FROM subscriptions').get(),
+            () => {
+              throw new Error('Synthetic loss of expiry confirmation');
+            },
+          )
+        : undefined;
+
+    try {
+      expect((await runFirstTestEventAttempt(queue, expired, receive, live)).kind).toBe(outcome);
+    } finally {
+      fault?.restore();
+    }
+    expect(fault?.hits() ?? 0).toBe(outcome === 'unknown' ? 1 : 0);
+    expect(database.isReady()).toBe(false);
+    expect(receipts()).toBe(0);
+    database.close();
+
+    const recovered = open(path, 'existing').database;
+    const subscriptionRemains = recovered.write(
+      (access) => access.all('SELECT 1 FROM subscriptions').length === 1,
+    );
+    expect(subscriptionRemains).toBe(outcome === 'not_committed');
+    expect(readback(recovered).attempts[0]?.state).toBe('indeterminate');
+    expect(readUnstartedTestEvent(sqliteTestEventQueue(recovered)).kind).toBe('empty');
+  },
+);
+
+test.each(['unavailable', 'cancelled'] as const)(
+  'a post-claim subscription lookup returns %s without releasing the claim',
+  async (outcome) => {
+    const path = join(temporaryWorkspace(), 'database.sqlite');
+    const { database, queue, receive, receipts } = selectedFirstAttempt(path);
+    const ownerStop = new AbortController();
+    const service = createSubscriptionService(
+      sqliteSubscriptions(database),
+      principal,
+      ownerStop.signal,
+      () => start,
+    );
+    const observedClaim: typeof queue = {
+      ...queue,
+      claimUnstarted(eventId, selected) {
+        const result = queue.claimUnstarted(eventId, selected);
+        if (result === 'claimed') {
+          if (outcome === 'unavailable') database.close();
+          else ownerStop.abort();
+        }
+
+        return result;
+      },
+    };
+
+    expect((await runFirstTestEventAttempt(observedClaim, service, receive, live)).kind).toBe(outcome);
+    expect(receipts()).toBe(0);
+    database.close();
+    const recovered = open(path, 'existing').database;
+    expect(readback(recovered).attempts[0]?.state).toBe('indeterminate');
+    expect(readUnstartedTestEvent(sqliteTestEventQueue(recovered)).kind).toBe('empty');
+  },
+);
+
+test('an already cancelled caller does not read or claim saved work', async () => {
+  const { database, queue, service, receive, receipts } = selectedFirstAttempt(
+    join(temporaryWorkspace(), 'database.sqlite'),
+  );
+  const write = vi.spyOn(database, 'write');
+
+  expect((await runFirstTestEventAttempt(queue, service, receive, AbortSignal.abort())).kind).toBe(
+    'cancelled',
+  );
+  expect(write.mock.calls.length).toBe(0);
+  expect(receipts()).toBe(0);
+  expect(readUnstartedTestEvent(queue).kind).toBe('ok');
+});
+
+test.each(['queue read', 'claim confirmation', 'subscription read'] as const)(
+  'caller cancellation at %s prevents receipt without undoing a confirmed claim',
+  async (stage) => {
+    const { database, queue, receive, receipts } = selectedFirstAttempt(
+      join(temporaryWorkspace(), 'database.sqlite'),
+    );
+    const stop = new AbortController();
+    const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => {
+      if (stage === 'subscription read') stop.abort();
+
+      return start;
+    });
+    const observedQueue: typeof queue = {
+      ...queue,
+      readUnstarted(validate) {
+        const result = queue.readUnstarted(validate);
+        if (result.kind === 'ok' && stage === 'queue read') stop.abort();
+
+        return result;
+      },
+      claimUnstarted(eventId, selected) {
+        const result = queue.claimUnstarted(eventId, selected);
+        if (result === 'claimed' && stage === 'claim confirmation') stop.abort();
+
+        return result;
+      },
+    };
+
+    expect((await runFirstTestEventAttempt(observedQueue, service, receive, stop.signal)).kind).toBe(
+      'cancelled',
+    );
+    expect(receipts()).toBe(0);
+    expect(readUnstartedTestEvent(queue).kind).toBe(stage === 'queue read' ? 'ok' : 'empty');
+  },
+);
+
+test('caller cancellation bounds the isolated receiver wait without replay', async () => {
+  const { queue, service, receipts, receive } = selectedFirstAttempt(
+    join(temporaryWorkspace(), 'database.sqlite'),
+  );
+  const stop = new AbortController();
+  const reply = Promise.withResolvers<void>();
+  let received = 0;
+  let receivedSignal: AbortSignal | undefined;
+  const pending = runFirstTestEventAttempt(
+    queue,
+    service,
+    (_attempt, signal) => {
+      received++;
+      receivedSignal = signal;
+
+      return reply.promise;
+    },
+    stop.signal,
+  );
+
+  try {
+    expect(receivedSignal === stop.signal).toBe(true);
+    stop.abort();
+    expect(receivedSignal?.aborted).toBe(true);
+    // The operation must settle even while the receiver's promise is still pending.
+    expect((await pending).kind).toBe('cancelled');
+    expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('empty');
+    expect(received).toBe(1);
+    expect(receipts()).toBe(0);
+  } finally {
+    reply.resolve();
+  }
 });
 
 test('loss of native first-attempt claim confirmation fences and never dispatches or replays', async () => {
@@ -448,13 +615,13 @@ test('loss of native first-attempt claim confirmation fences and never dispatche
     },
   );
   try {
-    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'unknown' });
+    expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('unknown');
   } finally {
     fault.restore();
   }
   expect(fault.hits()).toBe(1);
   expect(database.isReady()).toBe(false);
-  expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'unavailable' });
+  expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('unavailable');
   database.close();
 
   const recovered = open(path, 'existing').database;
@@ -465,9 +632,9 @@ test('loss of native first-attempt claim confirmation fences and never dispatche
     () => start,
   );
   expect(readback(recovered).attempts[0]?.state).toBe('indeterminate');
-  expect(await runFirstTestEventAttempt(sqliteTestEventQueue(recovered), recoveredService, receive)).toEqual({
-    kind: 'empty',
-  });
+  expect(
+    (await runFirstTestEventAttempt(sqliteTestEventQueue(recovered), recoveredService, receive, live)).kind,
+  ).toBe('empty');
   expect(receipts()).toBe(0);
 });
 

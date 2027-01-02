@@ -29,6 +29,7 @@ const protocol = discoverRequest.params._meta['io.modelcontextprotocol/protocolV
 const start = new Date('2027-01-01T00:00:00Z');
 const maxEnvelopeBytes = 262_144;
 const shortTtl = 60_000;
+const live = new AbortController().signal;
 
 function connect(options: McpServerOptions, register?: (server: McpServer) => void) {
   const logger = {};
@@ -194,11 +195,18 @@ async function recordForSubscription(
 
 function savedEnvelope(database: Fixture['database'], eventId: string) {
   const [persisted] = database.write((access) =>
-    access.all('SELECT CAST(body AS BLOB) AS bytes, occurred_at_ms FROM events WHERE event_id = ?', eventId),
+    access.all(
+      'SELECT event_id, CAST(body AS BLOB) AS bytes, occurred_at_ms FROM events WHERE event_id = ?',
+      eventId,
+    ),
   );
   if (!(persisted?.bytes instanceof Uint8Array)) throw new Error('Expected the saved Event bytes');
 
-  return { bytes: Buffer.from(persisted.bytes), occurredAt: persisted.occurred_at_ms };
+  return {
+    savedId: persisted.event_id,
+    bytes: Buffer.from(persisted.bytes),
+    occurredAt: persisted.occurred_at_ms,
+  };
 }
 
 function padEnvelope(database: Fixture['database'], eventId: string, byteLength: number) {
@@ -251,7 +259,7 @@ test.each(['recorded', 'exact-size'] as const)(
     vi.setSystemTime(start.getTime() + 30_000);
     const refreshed = subscriptionResult.parse(await call('events/subscribe', subscription));
     expect(refreshed.result.id === id).toBe(true);
-    const { bytes, occurredAt } = savedEnvelope(database, eventId);
+    const { savedId, bytes, occurredAt } = savedEnvelope(database, eventId);
 
     vi.setSystemTime(start.getTime() + 61_234);
     const observed: Readonly<Record<string, boolean>>[] = [];
@@ -263,30 +271,34 @@ test.each(['recorded', 'exact-size'] as const)(
       const { headers, body } = attempt;
       const request = new Request('https://receiver.invalid/', { method: 'POST', headers, body });
       const actual = Buffer.from(await request.clone().arrayBuffer());
-      const verified = await verifyWebhookRequest(request, {
-        forSubscription: (seenId) => (seenId === id ? [secret] : undefined),
-        pending: () => [],
-      });
-
-      observed.push({
+      const received = z
+        .object({ eventId: z.string(), timestamp: z.string() })
+        .safeParse(JSON.parse(actual.toString('utf8')));
+      const requestMatches = {
         claimConfirmed: claimed?.state === 'indeterminate',
         bodyAndHeadersOnly: Object.keys(attempt).toSorted().join(',') === 'body,headers',
         bytesEqual: actual.equals(bytes),
         jsonContentType: request.headers.get('content-type') === 'application/json',
         currentKeyOnly: request.headers.get('webhook-signature')?.split(' ').length === 1,
         signedAt: request.headers.get('webhook-timestamp') === '1798761661',
-        accepted: verified.kind === 'event',
-        expectedLifetime: verified.kind === 'event' && verified.subscriptionId === id,
-        idsMatch:
-          verified.kind === 'event' && verified.webhookId === eventId && verified.event.eventId === eventId,
+        expectedLifetime: request.headers.get('x-mcp-subscription-id') === id,
+        savedIdMatches: savedId === eventId,
+        headerIdMatches: request.headers.get('webhook-id') === eventId,
+        bodyIdMatches: received.success && received.data.eventId === eventId,
         occurrenceMatches:
-          verified.kind === 'event' &&
-          verified.event.timestamp === '2027-01-01T00:00:00.000Z' &&
+          received.success &&
+          received.data.timestamp === '2027-01-01T00:00:00.000Z' &&
           occurredAt === start.getTime(),
+      };
+      const verified = await verifyWebhookRequest(request, {
+        forSubscription: (seenId) => (seenId === id ? [secret] : undefined),
+        pending: () => [],
       });
+
+      observed.push({ ...requestMatches, accepted: verified.kind === 'event' });
     };
 
-    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'attempted' });
+    expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('attempted');
     expect(observed).toEqual([
       {
         claimConfirmed: true,
@@ -297,11 +309,13 @@ test.each(['recorded', 'exact-size'] as const)(
         signedAt: true,
         accepted: true,
         expectedLifetime: true,
-        idsMatch: true,
+        savedIdMatches: true,
+        headerIdMatches: true,
+        bodyIdMatches: true,
         occurrenceMatches: true,
       },
     ]);
-    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'empty' });
+    expect((await runFirstTestEventAttempt(queue, service, receive, live)).kind).toBe('empty');
     expect(observed).toHaveLength(1);
     expect(fixture.observations).toEqual([true]);
   },
@@ -314,9 +328,9 @@ test('one excess encoded byte in the saved envelope never reaches the isolated r
   padEnvelope(database, eventId, maxEnvelopeBytes + 1);
   const receiver = countReceipts();
 
-  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({
-    kind: 'operational-failure',
-  });
+  expect((await runFirstTestEventAttempt(queue, service, receiver.receive, live)).kind).toBe(
+    'operational-failure',
+  );
   expect(receiver.count()).toBe(0);
   const [candidate] = database.write((access) =>
     access.all('SELECT state FROM first_attempts WHERE event_id = ?', eventId),
@@ -362,7 +376,7 @@ test.each(['foreign owner', 'other type', 'expiry', 'cancellation', 'revocation'
         break;
     }
 
-    expect(await runFirstTestEventAttempt(queue, owner, receiver.receive)).toEqual({ kind: 'ineligible' });
+    expect((await runFirstTestEventAttempt(queue, owner, receiver.receive, live)).kind).toBe('ineligible');
     expect(receiver.count()).toBe(0);
   },
 );
@@ -376,7 +390,7 @@ test('a replacement with the same subscription ID cannot receive the former life
   const receiver = countReceipts();
 
   expect(replacement.result.id === id).toBe(true);
-  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({ kind: 'ineligible' });
+  expect((await runFirstTestEventAttempt(queue, service, receiver.receive, live)).kind).toBe('ineligible');
   expect(receiver.count()).toBe(0);
 });
 
@@ -386,10 +400,10 @@ test('a refused in-memory receiver leaves attempted work ineligible for replay',
   await recordForSubscription(fixture);
   const receiver = countReceipts(() => Promise.reject(new Error(marker)));
 
-  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({
-    kind: 'receiver-failed',
-  });
-  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({ kind: 'empty' });
+  expect((await runFirstTestEventAttempt(queue, service, receiver.receive, live)).kind).toBe(
+    'receiver-failed',
+  );
+  expect((await runFirstTestEventAttempt(queue, service, receiver.receive, live)).kind).toBe('empty');
   expect(receiver.count()).toBe(1);
 });
 
