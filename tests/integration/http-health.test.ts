@@ -116,7 +116,7 @@ test('one readiness decision fences MCP after a failure in the injected store', 
     openStorage() {
       const store = openSubscriptionDatabase(settings.databasePath);
       opened.resolve(store);
-      return { close: store.close, isReady: store.isReady };
+      return { close: store.close, isReady: store.isReady, readAccessCutoff: store.readAccessCutoff };
     },
   });
   try {

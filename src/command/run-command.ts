@@ -6,12 +6,13 @@ import {
   httpVariables,
   logLevelVariable,
   readConfiguration,
+  readDatabasePath,
   readHttpConfiguration,
 } from '#src/configuration/read';
 import { createLogger, logLevels } from '#src/diagnostics/logger';
 import { CleanupError } from '#src/lifecycle/resources';
 import { metadata } from '#src/metadata';
-import { StorageError } from '#src/storage/failure';
+import { StorageError, StorageWriteError } from '#src/storage/failure';
 
 interface CommandContext {
   readonly args: readonly string[];
@@ -24,7 +25,10 @@ interface CommandContext {
 
 const component = 'cli';
 
+const revokeCommand = 'revoke-access';
+
 const usage = `Usage: ${metadata.name} [--help] [--version] [--http]
+       ${metadata.name} ${revokeCommand}
 
 Serve MCP over stdio until the client disconnects.
 
@@ -32,6 +36,9 @@ Options:
   -h, --help     Show this help.
   -v, --version  Show the version.
       --http     Start the local HTTP and health listeners instead of stdio.
+
+Commands:
+  ${revokeCommand}  With HTTP core stopped, revoke access using its existing database.
 
 Environment:
   ${logLevelVariable}  ${logLevels.join(', ')}. Default: info. Diagnostics go to stderr.
@@ -42,10 +49,14 @@ Required with --http:
   ${httpVariables.resource}: the resource URL ending in /mcp.
   ${httpVariables.issuer} and ${httpVariables.jwksUrl}: trusted issuer and signing-key URLs.
   ${httpVariables.scope} and ${httpVariables.ownerSubject}: required scope and exact owner subject.
+
+Required with --http or ${revokeCommand}:
   ${httpVariables.databasePath}: absolute path to a SQLite file in a private local directory.
 `;
 
-function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'stdio' | 'version' {
+function parseAction(args: readonly string[]) {
+  if (args.length === 1 && args[0] === revokeCommand) return revokeCommand;
+
   const options = {
     help: { type: 'boolean', short: 'h' },
     http: { type: 'boolean' },
@@ -65,6 +76,12 @@ function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'st
 
 function failureReason(error: unknown): string {
   return error instanceof CleanupError || error instanceof StorageError ? error.code : 'internal_error';
+}
+
+function revocationOutcome(error: unknown): 'not_committed' | 'unknown' | undefined {
+  const primary: unknown = error instanceof CleanupError ? error.errors[0] : error;
+
+  return primary instanceof StorageWriteError ? primary.outcome : undefined;
 }
 
 /** Run the command line and return the process exit code. */
@@ -88,6 +105,13 @@ export async function runCommand(context: CommandContext): Promise<number> {
 
   try {
     log = createLogger(readConfiguration(env).logLevel, write);
+    if (action === revokeCommand) {
+      await run({ kind: revokeCommand, databasePath: readDatabasePath(env) }, log, signal);
+      log('info', component, 'cli.revocation.committed');
+
+      return 0;
+    }
+
     const mode =
       action === 'http'
         ? { kind: 'http' as const, configuration: readHttpConfiguration(env) }
@@ -96,12 +120,19 @@ export async function runCommand(context: CommandContext): Promise<number> {
 
     return 0;
   } catch (error) {
-    if (signal.aborted && error === signal.reason) return 0;
+    if (signal.aborted && error === signal.reason) {
+      if (action !== revokeCommand) return 0;
+
+      log('info', component, 'cli.revocation.cancelled');
+
+      return 1;
+    }
 
     if (error instanceof ConfigurationError) {
       log('error', component, 'cli.configuration.rejected', { field: error.field, code: error.code });
     } else {
-      log('error', component, 'cli.failed', { reason: failureReason(error) });
+      const outcome = action === revokeCommand ? revocationOutcome(error) : undefined;
+      log('error', component, 'cli.failed', { reason: failureReason(error), ...(outcome && { outcome }) });
     }
 
     return 1;
