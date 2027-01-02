@@ -6,7 +6,7 @@
 
 **Group:** G2.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and test seam
 
@@ -18,10 +18,10 @@
 
 ## Done when
 
-- [ ] The guide distinguishes separate local MCP and health listeners, liveness `200`, readiness `200` during admission and readiness `503` during drain, without equating any of them to downstream health or protection.
-- [ ] The guide distinguishes unauthenticated MCP `401`, token-free protected-resource metadata and the absence of the health route on the MCP listener. None is presented as proof of health-port exclusion in the private integration or refusal of a real non-owner account.
-- [ ] The guide can express an expected and observed result, its source, candidate and scope, status or exit where applicable, and a passed, failed or pending verdict. It says why checks that did not run remain pending and excludes raw logs, payloads, private identifiers and credentials.
-- [ ] The SNT-10 local synthetic and SNT-11 image/declaration observations are attributed to their own inputs, and neither is promoted to a new or live result.
+- [x] The guide distinguishes separate local MCP and health listeners, liveness `200`, readiness `200` during admission and readiness `503` during drain, without equating any of them to downstream health or protection.
+- [x] The guide distinguishes unauthenticated MCP `401`, token-free protected-resource metadata and the absence of the health route on the MCP listener. None is presented as proof of health-port exclusion in the private integration or refusal of a real non-owner account.
+- [x] The guide can express an expected and observed result, its source, candidate and scope, status or exit where applicable, and a passed, failed or pending verdict. It says why checks that did not run remain pending and excludes raw logs, payloads, private identifiers and credentials.
+- [x] The SNT-10 local synthetic and SNT-11 image/declaration observations are attributed to their own inputs, and neither is promoted to a new or live result.
 
 ## Rule-by-rule self-check
 
@@ -46,3 +46,10 @@
 - `npm ci --offline --ignore-scripts --no-audit --no-fund` exited `0` in a clean environment with separate empty user and global configs (216 packages).
 - `./node_modules/.bin/vitest run tests/integration/documentation.test.ts --reporter=verbose --no-color` exited `0`: one file, 77 tests passed. The text walkthrough matched the recorded running, drain, refusal and metadata outcomes and kept unrun live checks pending. The pinned G1 prefix and Git whitespace checks passed.
 - Sanitized commands, exits and results are retained in worktree-local QA for SNT-12. No service, product retest, image, live or account operation ran. The coordinator owns the integrated gate, both reviews and ticket resolution.
+
+## G2 integration and review
+
+- Tested and reviewed `e6068283be9a1fa3b2ed6c7dabf66b5f264b1012` on `task-snt-12`, against main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` and the G1 head `fd8694865eaede6ac60cd9f0c33f82a010a8c115`. The complete 4,142-byte G1 guide prefix was verified unchanged.
+- The offline required repository gate `npm run check` exited `0`: type, lint and format checks passed, 251 unit/integration tests passed (including 77 documentation checks), and 11 distribution tests passed. Git whitespace and Conventional Commit checks passed. Dependency and workflow files were unchanged, so their conditional checks were not run.
+- Standards: 0 Critical, 0 Major, 0 Minor. The fresh reviewer confirmed scope, privacy, evidence attribution and the documentation check limits. Spec: 0 Critical, 0 Major, 0 Minor. The fresh reviewer confirmed status interpretation, candidate and evidence boundaries, and that live results remain pending. No corrections or review rerun were needed.
+- No separate product test, image operation, external probe, account action or deployment ran. The owner-only and live acceptance criteria remain pending.

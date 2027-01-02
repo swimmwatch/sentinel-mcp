@@ -63,6 +63,12 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - The focused documentation suite passed 77/77 and the text walkthrough distinguished exact provenance from a tag-only or mismatched digest. The required offline gate exited `0`: 251 unit/integration and 11 distribution tests passed. Both fresh review axes found zero issues, and no corrections were required. That evidence is application documentation evidence, not a live result.
 - Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`. The verified implementer receipts were retained for Task cleanup. No PR, live acceptance or G2 work started.
 
+## Implementation: G2 resolved (2/4)
+
+- [Ticket 02](issues/02-local-application-evidence.md#g2-integration-and-review) added only [local application health and evidence interpretation](../../docs/deployment.md#local-application-health-and-evidence); the complete G1 guide prefix was preserved byte for byte. The checked candidate was `e6068283be9a1fa3b2ed6c7dabf66b5f264b1012` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`.
+- The focused documentation suite passed 77/77. The text walkthrough matched the recorded running, drain, refusal and metadata outcomes and kept SNT-10 synthetic HTTP, SNT-11 image and declaration evidence, and pending live results distinct. The required offline gate exited `0` (251 unit/integration and 11 distribution tests). Both fresh review axes found zero issues, and no corrections were required.
+- Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`. The sanitized implementer receipts were preserved and verified for Task cleanup. No separate product test, PR, live acceptance or G3 work started.
+
 ## Comments
 
 - 2027-01-02: Recorded the automatic Claim on the larger Task route.
@@ -70,3 +76,4 @@ Progress at Cut was **0/4**. No documentation ticket requires live access or an 
 - 2027-01-02: Completed Prepare after Dot's readback. Recorded Q1 as a conditional owner-only acceptance action, not an approval or a passed check. Specify has not started.
 - 2027-01-02: Cut the approved documentation scope into four sequential slices with existing test seams. All live and owner-only acceptance remains pending. No implementation started.
 - 2027-01-02: Resolved ticket 01 after the focused checks, required offline gate and both zero-finding reviews. G1 is complete at 1/4; stopped before G2.
+- 2027-01-02: Resolved ticket 02 after the focused checks, required offline gate and both zero-finding reviews. G2 is complete at 2/4; stopped before G3.
