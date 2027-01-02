@@ -4,9 +4,9 @@
 
 **Group:** 4
 **Blocked by:** [04, Sentinel application integration verification](04-vpn-failure-proof.md), which consumes the image, checklist and configuration from 01–03.
-**Status:** ready-for-agent
+**Status:** resolved
 
-**Verification:** the documentation and traceability checks passed in Group 4. The [current-base follow-up](#current-base-image-follow-up) supplies the refreshed image and application evidence for whole-Task review. This is separate from the pending SNT-12 deployment gate.
+**Verification:** the guide and traceability passed review, and both whole-Task reviewers closed the current-base image finding after the [integrated recheck](#whole-task-correction-acceptance). This closes implementation acceptance only. The separate product check, hosted CI and the SNT-12 deployment gate are not passed here.
 
 ## Inputs and test seam
 
@@ -20,10 +20,10 @@
 
 ## Done when
 
-- [ ] The guide explains the pinned build and the normal application start and reverse stop relationship with the approved provider, without exposing a listener, copying private provider details, or inventing a new signal. It does not prescribe or certify live replacement.
-- [ ] It links the delivered Sentinel checks and distinguishes expected configuration from actual results, failures, and unverified runtime behavior. It does not request the retired stand, disclose private inputs or imply missing cases passed.
-- [ ] Traceability links the image/stdio checks, resolved configuration, guarded lifecycle and required repository/CI checks to the specification and their observing procedures, without treating coverage as a pass. The guide and links pass the existing documentation checks.
-- [ ] The guide explicitly leaves HTTP and sign-in to SNT-10 and live tunnel, fail-closed verification, safe replacement, deployment and production sizing to SNT-12. Do not declare deployment ready on the strength of ordinary health, static configuration or app stdio. Its steps apply only to Task-owned resources with existing permissions.
+- [x] The guide explains the pinned build and the normal application start and reverse stop relationship with the approved provider, without exposing a listener, copying private provider details, or inventing a new signal. It does not prescribe or certify live replacement.
+- [x] It links the delivered Sentinel checks and distinguishes expected configuration from actual results, failures, and unverified runtime behavior. It does not request the retired stand, disclose private inputs or imply missing cases passed.
+- [x] Traceability links the image/stdio checks, resolved configuration, guarded lifecycle and required repository/CI checks to the specification and their observing procedures, without treating coverage as a pass. The guide and links pass the existing documentation checks.
+- [x] The guide explicitly leaves HTTP and sign-in to SNT-10 and live tunnel, fail-closed verification, safe replacement, deployment and production sizing to SNT-12. Do not declare deployment ready on the strength of ordinary health, static configuration or app stdio. Its steps apply only to Task-owned resources with existing permissions.
 
 ## Implementation self-check
 
@@ -81,3 +81,9 @@ Both reviewers' major finding concerned the same gap: the guide described inputs
 
 - **Local gate:** tested tree `e6fe1f2937e5fc29035a60cab13d8ba44d944934` on Task base `9239eae181d251ea9714f813cb0b74af1f83244a`; only this gate note was added after the staged check. Locked offline install, focused formatting, changed Markdown link/anchor checks, staged scope/whitespace checks and offline `npm run check` exited `0` with Node `v24.22.3` and npm `11.19.1` (249 unit/integration and 11 distribution tests). The inherited SNT-10 traceability text still matches the base byte-for-byte. The repository suite includes its existing synthetic loopback tests; no standalone product check was run. No dependency or workflow change in this repair, so conditional security and workflow checks did not apply. The upstream-dependent repository scan and hosted CI were not run.
 - **Evidence:** verification, Git results and check logs are retained under `.local/qa/snt-11/03-current-base-verification/`. [01](01-pinned-stdio-image.md#current-base-build-context-and-stdio-receipt) records the failed context baseline and cache trial alongside the corrected results. The historical receipts remain unchanged. No push, pull request, merge to `main` or deployment.
+
+## Whole-Task correction acceptance
+
+- **Base and scope:** `main` remained at `1d79d38b90bde444d66f78045da18e0969e44485`. Correction candidate `ca77db3d4cc4bae7d74916f3426fa15a295353af` and checked integration `ba529b5b4c79e0e16830dfdb6115d76e0c33f3e2` have identical trees. The only build behavior change is the three exact source entries in the [context allowlist](../../../.dockerignore#L11-L13); the recipe, inherited code and dependencies, Compose and workflow are unchanged. The other changes refresh the authenticated offline procedure, guide, traceability and receipts.
+- **Actual checks:** the [context assertion](01-pinned-stdio-image.md#current-base-build-context-and-stdio-receipt) failed on the old filter (`1`) and passed after the repair (`0`). The cache-only trial exited `1`; the approved pinned build exited `0`. The [exact local application manifest](03-guarded-core-start.md#current-base-image-and-reference-verification) and its no-network stdio check passed, including EOF and `SIGTERM` (`0` each). The integrated [offline procedure](../../../tests/fixtures/snt-11/guarded-config-check.md) and `npm run check` exited `0` (249 unit/integration and 11 distribution tests). Missing or incorrect service name and absent or empty digest returned expected parser exit `1`; a different valid digest parsed (`0`) and failed the independent model assertion (`1`). Git scope, whitespace and commit checks exited `0`. This step made no dependency or workflow changes; conditional checks did not apply. Hosted CI and the upstream-dependent repository scan were not run.
+- **Recheck and handoff:** the same Standards and Spec reviewers closed the current-base Major and confirmed implementation acceptance at **5/5**. No new findings; the earlier nonblocking notes remain listed above. Six owned image-check containers were removed, one verified current Task-owned image was retained, and earlier resources were not changed. The separately recorded product check was not run. No live provider, fail-closed behavior or replacement was verified. SNT-12 deployment readiness remains unconfirmed. Stop before the product check, PR, merge to `main` or deployment.

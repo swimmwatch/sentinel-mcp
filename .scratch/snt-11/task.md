@@ -64,9 +64,9 @@ Source: [specification as corrected](spec.md); the prior division was based on `
 - **Group 1 — [02: Define Sentinel configuration conformance](issues/02-synthetic-stand-controls.md).** Resolved. Stories 8, 14 and 16: conformance checklist, reuse boundary and evidence limits. The historical fixture is not a dependency or a certification target.
 - **Group 2 — [03: Integrate the restricted core with the approved VPN owner](issues/03-guarded-core-start.md#resumed-group-2-acceptance).** Resolved. Stories 4–13: Sentinel declarations, ordinary provider readiness and the confidentiality boundary; current pinned image evidence is independent.
 - **Group 3 — [04: Verify Sentinel's application integration](issues/04-vpn-failure-proof.md#group-3-integration-readback).** Resolved. Stories 7–14 and 16: resolved Sentinel configuration and bounded lifecycle integration, with ordinary readiness distinct from unverified fail-closed behavior.
-- **Group 4 — [05: Document the restricted setup](issues/05-guarded-operations-guide.md#group-4-integration-and-whole-task-review).** Guide and traceability published and reviewed. Acceptance stays open pending the current-base image follow-up. Stories 15–16: pinned build, application start/stop, verification and evidence traceability; live operation remains SNT-12.
+- **Group 4 — [05: Document the restricted setup](issues/05-guarded-operations-guide.md#whole-task-correction-acceptance).** Resolved after the current-base correction and both rechecks. Stories 15–16: pinned build, application start/stop, verification and evidence traceability; live operation remains SNT-12.
 
-Current progress: **4/5**. The earlier tickets preserve their observed results. Those results do not establish a current image after the `main` update. The remaining acceptance requires the bounded image and evidence refresh, not a stand, live VPN, or shared infrastructure change.
+Current implementation progress: **5/5**. The current-base image and bounded application evidence were refreshed. The separate product check and hosted CI remain pending; live protection, safe replacement and deployment readiness remain with SNT-12.
 
 ## Group 1 implementation: 1/5 resolved
 
@@ -87,6 +87,11 @@ Current progress: **4/5**. The earlier tickets preserve their observed results. 
 - The [guide](../../docs/stdio-container.md) and [traceability](../../docs/engineering/test-traceability.md#snt-11-application-container) passed documentation checks and both reviewer rechecks in scope. Current `main` base was `1d79d38b90bde444d66f78045da18e0969e44485`; final checked candidate was `9412800bfec40ee6f1ee1fe596a222c019387875`. The integrated local repository check passed (`0`, 249 unit/integration and 11 distribution tests). The full review and evidence limits are in the [05 receipt](issues/05-guarded-operations-guide.md#group-4-integration-and-whole-task-review).
 - Both whole-Task reviewers found that the current context filter excludes three source modules now required by the stdio build's import graph. The old image evidence does not cover these inputs. The Task stops at **4/5** pending the prior image-scope fix, a verified current no-network image result and refreshed configuration evidence. No product check, PR, merge to `main`, live VPN test, or deployment ran. Hosted CI and the SNT-12 gate remain pending.
 
+## Whole-Task correction: 5/5 resolved
+
+- The [focus correction](issues/01-pinned-stdio-image.md#current-base-build-context-and-stdio-receipt) added only the three required first-party paths to the build allowlist. Checked integration `ba529b5b4c79e0e16830dfdb6115d76e0c33f3e2` on `main` `1d79d38b90bde444d66f78045da18e0969e44485`; [03](issues/03-guarded-core-start.md#current-base-image-and-reference-verification) records the verified current manifest and no-network stdio results. [04](issues/04-vpn-failure-proof.md#current-base-offline-verification) authenticates the refreshed evidence before its static model check. No earlier receipt is credited against changed inputs.
+- The integrated offline model and `npm run check` exited `0` (249 unit/integration and 11 distribution tests). Both prior reviewers closed the remaining Major, as recorded in [05](issues/05-guarded-operations-guide.md#whole-task-correction-acceptance). The separate product check, PR, merge and deployment were not started. The SNT-12 live and deployment gate remains pending.
+
 ## Comments
 
 - 2027-01-01 20:40:30 UTC: The owner authorized taking the entire ready queue in automatic mode.
@@ -100,3 +105,4 @@ Current progress: **4/5**. The earlier tickets preserve their observed results. 
 - 2027-01-01 23:04:01 UTC: Owner clarified that the ordinary reference readiness should be reused as-is, with no additional policy-ready or certification requirement. Reconciled the active scope and tickets before implementation. Progress remains 2/5; live verification and deployment readiness remain unverified in SNT-12. No build, product change, PR, merge or deployment in this correction.
 - 2027-01-01 UTC: Closed 04 after the corrected offline procedure, required local check and both rechecks. Progress is 4/5; stopped before Group 4.
 - 2027-01-02 UTC: Published reviewed 05 documentation and recorded the whole-Task image blocker on current `main`. Progress remains 4/5; stopped before the separate product check.
+- 2027-01-02 UTC: Closed the current-base image finding after the bounded repair and both rechecks. Implementation is 5/5. Stopped before the separate product check.
