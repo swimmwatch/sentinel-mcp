@@ -4,7 +4,7 @@
 
 **Blocked by:** [02](02-own-stdio-adapter.md) and [03](03-own-http-adapter.md), verified G2.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Spec leaf ownership](../spec.md#L44-L54) and [lifetime](../spec.md#L62-L66), [Prepare shared modules](../prepare.md#L23-L27), [base identity](../../../src/metadata.ts#L1-L10), [base logger](https://github.com/swimmwatch/sentinel-mcp/blob/c6b7373cf9ff8ffe15d9c6f47904a0e64b26de43/src/logger.ts#L1-L19), [base resources](https://github.com/swimmwatch/sentinel-mcp/blob/c6b7373cf9ff8ffe15d9c6f47904a0e64b26de43/src/resources.ts#L1-L69), and the final G2 adapter factories in their owned files. Use the current [traceability entries](../../../docs/engineering/test-traceability.md#L15-L20). Matrix: A13–A14, A16, A25–A26, T15 and T25; AC1 ownership and AC2 behavior.
 
@@ -18,10 +18,10 @@
 
 ## Acceptance criteria
 
-- [ ] The real graph uses the owned diagnostics and lifecycle leaves; no old flat imports or aliases remain. Only one SDK-free value owns the existing MCP identity, preserving manifest lookup, title/name/version, and command text.
-- [ ] Existing resource cases prove cleanup order, one release, bounded completion, and retained primary and cleanup failures. Preserve each current timeout owner unless it already expresses the same invariant; equal numbers are not a reason to join them.
-- [ ] Existing logger, command and resource suites still protect thresholds, fixed reason categories, protected scalar diagnostics, protocol-only stdout when serving and absence of raw data or error messages. Future operation correlation remains with a real later consumer.
-- [ ] Current guide links and the existing lint witness resolve on the integrated tree. Shared rewrites and the context allowlist match the actual paths; no image/runtime change or additional guidance system is introduced.
+- [x] The real graph uses the owned diagnostics and lifecycle leaves; no old flat imports or aliases remain. Only one SDK-free value owns the existing MCP identity, preserving manifest lookup, title/name/version, and command text.
+- [x] Existing resource cases prove cleanup order, one release, bounded completion, and retained primary and cleanup failures. Preserve each current timeout owner unless it already expresses the same invariant; equal numbers are not a reason to join them.
+- [x] Existing logger, command and resource suites still protect thresholds, fixed reason categories, protected scalar diagnostics, protocol-only stdout when serving and absence of raw data or error messages. Future operation correlation remains with a real later consumer.
+- [x] Current guide links and the existing lint witness resolve on the integrated tree. Shared rewrites and the context allowlist match the actual paths; no image/runtime change or additional guidance system is introduced.
 
 ## Rule-to-test self-check
 
@@ -33,3 +33,5 @@
 | AC4 / A25–A26: affected guides and the existing lint witness use the moved paths. | Existing documentation and lint suites pass with only path retargets. No new lint rule or package/runtime configuration in this ticket. Exact offline context is a separate coordinator check. |
 
 Focused receipt at `0448b630164f041f460651872b0980bd14652a7f`: baseline and candidate each passed 92 focused and 39 existing command/Events/lint cases. Locked offline setup, both builds, typecheck, scoped lint/format and Git checks exited 0. No ticket process or listener remains.
+
+Standards found a minor SDK object lifetime change: an in-process legacy recipient could mutate a shared identity object. The same reviewer confirmed closure on `dc5bf50cd1ac2a4179edc361590d466b70c1c683`: both factories keep independent shallow copies at their original lifetimes; all three scalar values still have one owner. The 15 focused command/Events cases passed before and after the correction; build, typecheck, scoped lint/format and Git checks exited 0. The independent tree comparison confirmed the original factory bodies after expansion of the identical identity value. The [G3 result](../task.md#g3-checked-result) records the final full gate.

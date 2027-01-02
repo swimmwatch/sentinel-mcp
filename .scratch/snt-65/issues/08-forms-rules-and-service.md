@@ -4,7 +4,7 @@
 
 **Blocked by:** [07](07-forms-engine.md), verified G2. Does not depend on 04; they use the same integrated G2 tip and disjoint write sets.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Approved rules and checked storage seam](../spec.md#L147-L158), [F2–F4 evidence and later consumer limits](../spec.md#L160-L176), [additive T17/T18](../forms-source-trace.md#L23-L24), [F-S03/F-S05/F-S06 and F-S08](../forms-source-trace.md#L27-L32), and 07's integrated public Forms interface. Real code/data adoption stays with the first owners in the specification; fixture ordering is not SQLite evidence.
 
@@ -14,10 +14,10 @@
 
 ## Acceptance criteria
 
-- [ ] The approved repertoire is typed trim, custom rule, whitespace-aware string-required without implicit normalization, exact-empty string-optional with silent stop, inclusive UTF-8 byte and Unicode-code-point maximums, and full-input regex. Independent cases cover bounds (including multibyte counts), empty versus whitespace, trailing newline, short-first alternative, bad declarations and repeat matcher use. No extra validation DSL, request-supplied pattern or mutable global/sticky state.
-- [ ] Synthetic strict decoding rejects malformed type, shape, unknown nested fields and invalid presence before invoking the service. Only the service declares and runs the form; a direct service call cannot bypass domain checks. The fixture maps known outcomes safely, without exposing input, private messages or exceptions and without a generic decoder or transport change.
-- [ ] A valid call writes exactly once and only with a fully cleaned typed result; compile-time evidence distinguishes DTO/partial input from the accepted write type. A read-only validator uses a normalized typed key, never a write capability. The fake records that read check and successful write share one synthetic scope. No claim is made about native SQLite or a real endpoint.
-- [ ] Invalid domain input, cancellation or failed read yields zero writes and no partial result. Cancellation and operational failure stay distinguishable from validation and the storage consumer retains its real DB-constraint and transaction duties. No validator performs effects, and neither a repository write nor any runtime dependency is added to the Forms engine.
+- [x] The approved repertoire is typed trim, custom rule, whitespace-aware string-required without implicit normalization, exact-empty string-optional with silent stop, inclusive UTF-8 byte and Unicode-code-point maximums, and full-input regex. Independent cases cover bounds (including multibyte counts), empty versus whitespace, trailing newline, short-first alternative, bad declarations and repeat matcher use. No extra validation DSL, request-supplied pattern or mutable global/sticky state.
+- [x] Synthetic strict decoding rejects malformed type, shape, unknown nested fields and invalid presence before invoking the service. Only the service declares and runs the form; a direct service call cannot bypass domain checks. The fixture maps known outcomes safely, without exposing input, private messages or exceptions and without a generic decoder or transport change.
+- [x] A valid call writes exactly once and only with a fully cleaned typed result; compile-time evidence distinguishes DTO/partial input from the accepted write type. A read-only validator uses a normalized typed key, never a write capability. The fake records that read check and successful write share one synthetic scope. No claim is made about native SQLite or a real endpoint.
+- [x] Invalid domain input, cancellation or failed read yields zero writes and no partial result. Cancellation and operational failure stay distinguishable from validation and the storage consumer retains its real DB-constraint and transaction duties. No validator performs effects, and neither a repository write nor any runtime dependency is added to the Forms engine.
 
 ## Rule-to-test self-check
 
@@ -29,3 +29,5 @@
 | F2/F3: invalid data, cancellation and read failure do not write or expose partial values or raw messages. | The direct and decoded cases verify safe outcomes, separate cancellation/failure, and no write on the rejected paths; native constraints and commit outcomes remain with the actual consumer. |
 
 Focused receipt at `51e009a933098dc24ebf6c54b6a643db0fe0dc61`: 42/42 tests; locked offline setup, strict typecheck, scoped lint/format and Git checks exited 0 in the final attempt. Expected red and mutation failures and corrected intermediate lint/format exits are retained. The authorized examples were used only to compare ownership and semantics; no private locator or code was copied, and no reference tests were run.
+
+Resolved on the [checked G3 tree](../task.md#g3-checked-result). Both independent reviewers found no 08 defect, and its three files did not change in the review correction. Production adoption and native transactional guarantees stay with SNT-13 and later affected owners.
