@@ -4,11 +4,15 @@ type ShapePath<Shape, Index extends number | '*'> =
   | readonly []
   | (Shape extends readonly (infer Item)[]
       ? readonly [Index, ...ShapePath<NonNullable<Item>, Index>]
-      : Shape extends object
-        ? {
-            [Key in FieldKey<Shape>]-?: readonly [Key, ...ShapePath<NonNullable<Shape[Key]>, Index>];
-          }[FieldKey<Shape>]
-        : never);
+      : Shape extends Date
+        ? never
+        : Shape extends object
+          ? {
+              [Key in PathKey<Shape>]-?: readonly [Key, ...ShapePath<NonNullable<Shape[Key]>, Index>];
+            }[PathKey<Shape>]
+          : never);
+
+type PathKey<Shape> = Exclude<FieldKey<Shape>, '*' | ''>;
 
 interface CatalogEntry {
   readonly path: CatalogPath;
@@ -48,6 +52,10 @@ type Filter<Value, Context> = (value: Value, scope: FormScope<Context>) => Value
 interface Checks<Value, Context> {
   readonly filters?: readonly Filter<Value, Context>[];
   readonly validators?: readonly FormRule<Value, Context>[];
+}
+
+interface ChecksWithoutClean<Value, Context> extends Checks<Value, Context> {
+  readonly clean?: never;
 }
 
 interface FieldClean<Value, Context, Output> {
@@ -116,17 +124,17 @@ interface Definition<Input, Context, Values, Output> {
   };
 }
 
-interface IssueGroup {
-  readonly path: FormPath;
-  readonly issues: readonly FormIssue[];
+interface IssueGroup<Path extends FormPath> {
+  readonly path: Path;
+  readonly issues: readonly FormIssue<string, Path>[];
 }
 
-export type FormOutcome<Output> =
+export type FormOutcome<Output, Path extends FormPath = FormPath> =
   | { readonly kind: 'valid'; readonly value: Output }
   | {
       readonly kind: 'invalid';
-      readonly issues: readonly FormIssue[];
-      readonly issuesByPath: readonly IssueGroup[];
+      readonly issues: readonly FormIssue<string, Path>[];
+      readonly issuesByPath: readonly IssueGroup<Path>[];
     }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'declaration-failed' }
@@ -135,7 +143,12 @@ export type FormOutcome<Output> =
 export type FormMode = 'all-errors' | 'first-per-field' | 'first-overall';
 
 export interface Form<Input, Context, Output> extends Node<Input, Context, Output> {
-  readonly run: (input: Input, context: Context, signal: AbortSignal, mode?: FormMode) => FormOutcome<Output>;
+  readonly run: (
+    input: Input,
+    context: Context,
+    signal: AbortSignal,
+    mode?: FormMode,
+  ) => FormOutcome<Output, ShapePath<Input, number>>;
   readonly catalog: () => { path: (string | number)[]; codes: string[] }[];
 }
 
@@ -168,11 +181,33 @@ function invoke<Context, Result>(
 ): Result {
   walk.signal.throwIfAborted();
   const result = callback({ context: walk.context, signal: walk.signal, path: [...path] });
+  const asynchronous = refuseAsyncResult(result);
   walk.signal.throwIfAborted();
-  if (isRecord(result)) {
-    if (typeof result.then === 'function') throw new DeclarationError();
-  }
+  if (asynchronous) throw new DeclarationError();
   return result;
+}
+
+function refuseAsyncResult(value: unknown): boolean {
+  if (!isRecord(value) && typeof value !== 'function') return false;
+  const native = value instanceof Promise;
+  if (!native && !hasAsyncThen(value)) return false;
+  // The intrinsic checks the receiver before running it; never read or call a foreign `then`.
+  // Observe both outcomes of a returned Promise even if this callback also aborted the run.
+  try {
+    const discard = () => undefined;
+    void Promise.prototype.then.call(value, discard, discard);
+  } catch {
+    // This is still an invalid callback result if it only resembles a Promise.
+  }
+  return true;
+}
+
+function hasAsyncThen(value: object): boolean {
+  for (let cursor: object | null = value; cursor !== null; cursor = Reflect.getPrototypeOf(cursor)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(cursor, 'then');
+    if (descriptor) return typeof descriptor.value === 'function' || descriptor.get !== undefined;
+  }
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -317,7 +352,9 @@ function validatorIssues(
 export function field<Input, Context, Output>(
   checks: Checks<Input, Context> & { readonly clean: FieldClean<Input, Context, Output> },
 ): Node<Input, Context, Output>;
-export function field<Input, Context>(checks?: Checks<Input, Context>): Node<Input, Context, Input>;
+export function field<Input, Context>(
+  checks?: ChecksWithoutClean<Input, Context>,
+): Node<Input, Context, Input>;
 export function field<Input, Context, Output>(
   checks: Checks<Input, Context> & { readonly clean?: FieldClean<Input, Context, Output> } = {},
 ): Node<Input, Context, Input | Output> {
@@ -330,7 +367,7 @@ export function child<Input extends object, Context, Value, Output>(
 ): Node<Input, Context, Output>;
 export function child<Input extends object, Context, Value>(
   form: Form<Input, Context, Value>,
-  checks?: Checks<Input, Context>,
+  checks?: ChecksWithoutClean<Input, Context>,
 ): Node<Input, Context, Value>;
 export function child<Input extends object, Context, Value, Output>(
   form: Form<Input, Context, Value>,
@@ -346,7 +383,7 @@ export function list<Input, Context, Value, Output>(
 ): Node<readonly Input[], Context, Output>;
 export function list<Input, Context, Value>(
   item: Node<Input, Context, Value>,
-  checks?: Checks<readonly Input[], Context>,
+  checks?: ChecksWithoutClean<readonly Input[], Context>,
 ): Node<readonly Input[], Context, Value[]>;
 export function list<Input, Context, Value, Output>(
   item: Node<Input, Context, Value>,
@@ -503,33 +540,52 @@ function materializeCatalog(
   });
 }
 
-function groupIssues(issues: readonly FormIssue[]): IssueGroup[] {
+function groupIssues<Path extends FormPath>(issues: readonly FormIssue<string, Path>[]): IssueGroup<Path>[] {
   return groupByPath(issues).flatMap((group) => {
     const first = group[0];
-    return first ? [{ path: [...first.path], issues: structuredClone(group) }] : [];
+    return first ? [{ path: structuredClone(first.path), issues: structuredClone(group) }] : [];
   });
 }
 
 function copyValue<Value>(value: Value): Value {
-  // Forms carries plain records, lists and scalar data, not capabilities or class instances.
-  assertPlainData(value, new Set());
+  // Forms carries plain records, lists, scalars and Dates, not arbitrary instances or capabilities.
+  assertDetachable(value, new Set());
   return structuredClone(value);
 }
 
-function assertPlainData(value: unknown, seen: Set<object>): void {
+function assertDetachable(value: unknown, seen: Set<object>): void {
   if (typeof value === 'symbol' || typeof value === 'function') throw new DeclarationError();
   if (!isRecord(value) || seen.has(value)) return;
   const prototype: unknown = Object.getPrototypeOf(value);
-  const expected = Array.isArray(value) ? Array.prototype : Object.prototype;
+  if (prototype === Date.prototype) {
+    assertDate(value);
+    return;
+  }
+  const array = Array.isArray(value);
+  const expected = array ? Array.prototype : Object.prototype;
   if (prototype !== expected && prototype !== null) throw new DeclarationError();
   seen.add(value);
   for (const key of Reflect.ownKeys(value)) {
-    if (Array.isArray(value) && key === 'length') continue;
-    const property = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== 'string' || property?.enumerable !== true || !('value' in property))
-      throw new DeclarationError();
-    assertPlainData(property.value, seen);
+    if (array && key === 'length') continue;
+    assertDetachable(detachableProperty(value, key), seen);
   }
+}
+
+function detachableProperty(value: object, key: PropertyKey): unknown {
+  const property = Object.getOwnPropertyDescriptor(value, key);
+  if (typeof key !== 'string' || property?.enumerable !== true || !('value' in property))
+    throw new DeclarationError();
+  return property.value;
+}
+
+function assertDate(value: object): void {
+  try {
+    Date.prototype.getTime.call(value);
+  } catch {
+    throw new DeclarationError();
+  }
+  // Structured cloning preserves the Date value, but not own properties added to it.
+  if (Reflect.ownKeys(value).length !== 0) throw new DeclarationError();
 }
 
 function partialFields<Key extends string>(
@@ -546,7 +602,7 @@ function partialFields<Key extends string>(
   return selected;
 }
 
-function failure(cause: unknown, signal: AbortSignal): FormOutcome<never> {
+function failure(cause: unknown, signal: AbortSignal): FormOutcome<never, never> {
   if (signal.aborted && Object.is(cause, signal.reason)) return { kind: 'cancelled' };
   if (cause instanceof DeclarationError) return { kind: 'declaration-failed' };
   return new OperationalFailure(cause, signal);
@@ -577,6 +633,7 @@ export function defineForm<Input extends object, Context, Values extends object,
     if (!isRecord(input) || Array.isArray(input)) throw new DeclarationError();
     const previous = walk.issues.length;
     const values: Partial<Values> = {};
+    Object.setPrototypeOf(values, null);
     for (const { key, field } of fields) {
       walk.signal.throwIfAborted();
       const present = Object.hasOwn(input, key);
@@ -610,8 +667,11 @@ export function defineForm<Input extends object, Context, Values extends object,
       try {
         const result = evaluate(input, walk, []);
         signal.throwIfAborted();
-        if (walk.issues.length > 0)
-          return { kind: 'invalid', issues: walk.issues, issuesByPath: groupIssues(walk.issues) };
+        if (walk.issues.length > 0) {
+          // Paths in the shared walk come from compiled field/list segments or authorized form-clean reports.
+          const issues = walk.issues as FormIssue<string, ShapePath<Input, number>>[];
+          return { kind: 'invalid', issues, issuesByPath: groupIssues(issues) };
+        }
         if (result) {
           const value = copyValue(result.value);
           signal.throwIfAborted();
