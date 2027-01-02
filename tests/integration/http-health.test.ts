@@ -337,3 +337,43 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
     reopened.close();
   }
 });
+
+test('the store refuses a declared asynchronous write before invoking it', () => {
+  const store = openSubscriptionDatabase(join(temporaryWorkspace(), 'synthetic-state.sqlite'));
+  let invoked = false;
+  const mutate = async () => {
+    invoked = true;
+    await Promise.resolve();
+  };
+  try {
+    // Unknown return types still need a runtime guard.
+    expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
+    expect(invoked).toBe(false);
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+});
+
+test('the store rolls back a write that unexpectedly returns a Promise', () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    store.write((database) => database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY)'));
+    const mutate = (database: Parameters<Parameters<typeof store.write>[0]>[0]) => {
+      database.exec('INSERT INTO fixture VALUES (1)');
+      return Promise.resolve();
+    };
+    expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(reopened.write((database) => database.prepare('SELECT id FROM fixture').all())).toEqual([]);
+  } finally {
+    reopened.close();
+  }
+});

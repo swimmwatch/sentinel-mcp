@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { text } from 'node:stream/consumers';
@@ -163,7 +163,7 @@ function refusedHttp(env: NodeJS.ProcessEnv, reason: string, marker: string) {
 
 test('packaged HTTP rejects missing and unusable database selections without listening', async () => {
   const { env, ports } = await startProvider();
-  const marker = 'synthetic-state.sqlite';
+  const marker = basename(env.SENTINEL_MCP_DATABASE_PATH);
   const path = join(dirname(env.SENTINEL_MCP_DATABASE_PATH), 'missing-directory', marker);
   refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: undefined }, 'invalid_configuration', marker);
   refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: path }, 'storage_unusable', marker);
@@ -178,7 +178,7 @@ test.skipIf(process.platform === 'win32')(
   async () => {
     const { env, ports } = await startProvider();
     const path = env.SENTINEL_MCP_DATABASE_PATH;
-    const marker = 'synthetic-state.sqlite';
+    const marker = basename(path);
     writeFileSync(path, '', { mode: 0o600 });
     chmodSync(path, 0o644);
     refusedHttp(env, 'storage_unusable', marker);
@@ -197,12 +197,36 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test.skipIf(process.platform === 'win32')(
+  'packaged HTTP refuses a replaceable database directory',
+  async () => {
+    const { env, ports } = await startProvider();
+    const marker = basename(env.SENTINEL_MCP_DATABASE_PATH);
+    const parent = join(dirname(env.SENTINEL_MCP_DATABASE_PATH), 'shared');
+    const privateDirectory = join(parent, 'private');
+    mkdirSync(privateDirectory, { mode: 0o700, recursive: true });
+    chmodSync(parent, 0o777);
+    const path = join(privateDirectory, marker);
+    try {
+      refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: path }, 'storage_unusable', marker);
+      expect(existsSync(path)).toBe(false);
+      await httpPorts(ports.mcp, ports.health);
+    } finally {
+      chmodSync(parent, 0o700);
+    }
+    const alias = join(dirname(parent), 'alias');
+    symlinkSync(privateDirectory, alias, 'dir');
+    refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: join(alias, marker) }, 'storage_unusable', marker);
+    expect(existsSync(path)).toBe(false);
+  },
+);
+
 test('only one installed HTTP process owns the selected store until it stops', async () => {
   const owner = await startProvider();
   const challenger = await startProvider();
   const path = owner.env.SENTINEL_MCP_DATABASE_PATH;
   const env = { ...challenger.env, SENTINEL_MCP_DATABASE_PATH: path };
-  const marker = 'synthetic-state.sqlite';
+  const marker = basename(path);
   const running = await startHttp(owner.env, owner.ports);
   expect((await exchange(owner.ports.health, { path: '/healthz' })).status).toBe(200);
   expect((await exchange(owner.ports.health, { path: '/readyz' })).status).toBe(200);
@@ -295,7 +319,7 @@ test.skipIf(process.platform === 'win32')(
           SENTINEL_MCP_HEALTH_PORT: String(nextPorts.health),
         },
         'storage_busy',
-        'synthetic-state.sqlite',
+        basename(env.SENTINEL_MCP_DATABASE_PATH),
       );
       release.resolve();
       const response = await discovery;

@@ -15,4 +15,5 @@
 !src/metadata.ts
 !src/resources.ts
 !src/server.ts
+!src/subscription-database.ts
 **/.env*

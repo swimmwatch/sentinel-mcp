@@ -1,7 +1,8 @@
 import { closeSync, lstatSync, openSync, realpathSync, type Stats } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { DatabaseSync } from 'node:sqlite';
+import { isAsyncFunction, isPromise } from 'node:util/types';
 import { CleanupError } from '#src/resources';
 
 type StorageCode = 'storage_busy' | 'storage_unusable' | 'storage_write_failed';
@@ -18,6 +19,8 @@ export class StorageError extends Error {
 
 const privateFileMode = 0o600;
 const otherPermissions = 0o077;
+const otherWrite = 0o022;
+const sticky = 0o1000;
 const sqliteBusy = 5;
 const sqliteLocked = 6;
 const sqlitePrimaryResultMask = 0xff;
@@ -36,12 +39,32 @@ function existingPrivateFile(path: string, uid: number | undefined): boolean {
   return true;
 }
 
+function requireProtectedAncestors(directory: string, uid: number): void {
+  let path = directory;
+  while (true) {
+    const info = lstatSync(path);
+    const trustedOwner = info.uid === 0 || info.uid === uid;
+    // At a sticky directory like the system temporary directory, only trusted owners may replace our entry.
+    const replaceable = (info.mode & otherWrite) !== 0 && (info.mode & sticky) === 0;
+    const isDirectory = info.isDirectory();
+    if (!isDirectory || !trustedOwner || replaceable) throw new StorageError('storage_unusable');
+    const parent = dirname(path);
+    if (parent === path) return;
+    path = parent;
+  }
+}
+
 function prepareFile(selection: string): string {
-  const directory = realpathSync(dirname(selection));
+  const selectedDirectory = resolve(dirname(selection));
+  const directory = realpathSync(selectedDirectory);
   const info = lstatSync(directory);
   const uid = process.getuid?.();
   const isDirectory = info.isDirectory();
   if (!isDirectory || !isPrivate(info, uid)) throw new StorageError('storage_unusable');
+  if (uid !== undefined) {
+    if (directory !== selectedDirectory) throw new StorageError('storage_unusable');
+    requireProtectedAncestors(dirname(directory), uid);
+  }
 
   const path = join(directory, basename(selection));
   // SQLite may open recovery files on startup. Never repair permissions or follow aliases to them.
@@ -90,6 +113,17 @@ function openExclusive(selection: string): DatabaseSync {
   }
 }
 
+type Synchronous<T> = T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
+
+function requireSynchronousResult(result: unknown): void {
+  const isObject = typeof result === 'object' && result !== null;
+  const canHaveThen = isObject || typeof result === 'function';
+  if (!canHaveThen || !('then' in result) || typeof result.then !== 'function') return;
+  // The write already fails synchronously; do not leave a native Promise rejection unhandled as well.
+  if (isPromise(result)) void result.catch(() => undefined);
+  throw new TypeError('Storage writes must complete synchronously');
+}
+
 /** Open the sole connection. SQL mutations run synchronously and succeed only after commit. */
 export function openSubscriptionDatabase(selection: string) {
   const database = openExclusive(selection);
@@ -97,11 +131,13 @@ export function openSubscriptionDatabase(selection: string) {
   let closed = false;
   return {
     isReady: () => ready,
-    write<T>(mutate: (connection: DatabaseSync) => T): T {
+    write<T>(mutate: (connection: DatabaseSync) => Synchronous<T>): T {
       if (!ready) throw new StorageError('storage_write_failed');
       try {
+        if (isAsyncFunction(mutate)) throw new TypeError('Storage writes must complete synchronously');
         database.exec('BEGIN IMMEDIATE');
         const result = mutate(database);
+        requireSynchronousResult(result);
         database.exec('COMMIT');
         return result;
       } catch (error) {
@@ -118,6 +154,7 @@ export function openSubscriptionDatabase(selection: string) {
       if (closed) return;
       ready = false;
       closed = true;
+      // shortcut: the shared deadline cannot interrupt synchronous local filesystem I/O; revisit if the storage execution boundary changes.
       database.close();
     },
   };
