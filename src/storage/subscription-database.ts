@@ -361,7 +361,7 @@ function verifiedEmptyArtifact(
 
 function discardClosedArtifact(path: string, before: BigIntStats): void {
   // Other Sentinel opens refuse an existing v0 file. After SQLite has retired its side files,
-  // remove only the unchanged file that this startup created and verified under its native lock.
+  // remove only the unchanged file that this startup proved safe to discard.
   const after = inventory(path, process.getuid?.());
   if (after.wal || after.shm || !sameFile(before, after.main)) return;
 
@@ -410,18 +410,28 @@ function retireRedundantIndex(path: string, expected: BigIntStats): void {
   unlinkSync(index);
 }
 
-function failOpen(database: DatabaseSync | undefined, failure: Error, fresh?: FreshFile): never {
+function failOpen(
+  database: DatabaseSync | undefined,
+  failure: StorageError | CleanupError,
+  fresh?: { file: FreshFile; verifiedUnderLock: boolean },
+): never {
   const failures: unknown[] = [failure];
   let discard: BigIntStats | undefined;
   try {
-    if (database && fresh) discard = verifiedEmptyArtifact(database, fresh);
+    if (fresh?.verifiedUnderLock) {
+      if (database) discard = verifiedEmptyArtifact(database, fresh.file);
+    } else if (fresh?.file.created.size === 0n && failure.code === 'storage_unusable') {
+      // Before exclusive verification, only the pristine inode from successful wx creation
+      // and descriptor close is proof of disposable state. Never discard a busy selection.
+      discard = fresh.file.created;
+    }
   } catch (verification) {
     failures.push(verification);
   }
 
   try {
     database?.close();
-    if (fresh && discard) discardClosedArtifact(fresh.path, discard);
+    if (fresh && discard) discardClosedArtifact(fresh.file.path, discard);
   } catch (cleanup) {
     failures.push(cleanup);
   }
@@ -437,18 +447,21 @@ function openExclusive(
   authorize: (action: number) => number,
 ): DatabaseSync {
   let database: DatabaseSync | undefined;
-  let verifiedFresh: FreshFile | undefined;
+  let fresh: FreshFile | undefined;
+  let verifiedUnderLock = false;
   let attemptedSchema = false;
   try {
     const prepared = prepareFile(selection, mode);
     const { path, version } = prepared;
+    if (prepared.version === 0) fresh = prepared;
+
     database = new DatabaseSync(path, { timeout: 0 });
     setExclusiveMode(database);
     // The preflight proves format, not a lock. Read again under native exclusive ownership.
     database.exec('PRAGMA synchronous = FULL; BEGIN EXCLUSIVE');
     verifyUnderLock(database, prepared);
     database.exec('COMMIT');
-    if (prepared.version === 0) verifiedFresh = prepared;
+    verifiedUnderLock = true;
 
     if (prepared.version !== 0 && prepared.shm) retireRedundantIndex(path, prepared.shm);
 
@@ -459,14 +472,16 @@ function openExclusive(
 
     attemptedSchema = true;
     migrate(database, version);
-    verifiedFresh = undefined;
+    fresh = undefined;
     database.setAuthorizer(authorize);
 
     return database;
   } catch (error) {
     const failure = openError(error);
     const rolledBack = error instanceof StorageWriteError && error.outcome === 'not_committed';
-    failOpen(database, failure, !attemptedSchema || rolledBack ? verifiedFresh : undefined);
+    const cleanup =
+      fresh && (!attemptedSchema || rolledBack) ? { file: fresh, verifiedUnderLock } : undefined;
+    failOpen(database, failure, cleanup);
   }
 }
 

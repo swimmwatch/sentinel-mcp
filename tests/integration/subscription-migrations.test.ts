@@ -140,6 +140,65 @@ function nativeExecutor() {
   };
 }
 
+function failEarlyAcquisition(path: string) {
+  const nativeExec = nativeExecutor();
+  return vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+    if (this.location() === path && sql.startsWith('PRAGMA synchronous')) {
+      nativeExec(this, 'BEGIN INVALID_LOCK');
+    }
+    nativeExec(this, sql);
+  });
+}
+
+test('a failed early native acquisition lets startup retry a pristine new selection', () => {
+  const path = selection();
+  const exec = failEarlyAcquisition(path);
+  try {
+    expect(() => openSubscriptionDatabase(path)).toThrow('storage_unusable');
+  } finally {
+    exec.mockRestore();
+  }
+  expect(readdirSync(dirname(path))).toEqual([]);
+  const recovered = openSubscriptionDatabase(path);
+  try {
+    expect(recovered.isReady()).toBe(true);
+  } finally {
+    recovered.close();
+  }
+  expect(storedVersion(path)).toBe(2);
+});
+
+test.each(['changed file', 'surviving side file', 'unconfirmed close'])(
+  'early acquisition cleanup retains a selection with %s',
+  (condition) => {
+    const path = selection();
+    const marker = 'synthetic change';
+    const exec = failEarlyAcquisition(path);
+    const nativeClose: unknown = Reflect.get(DatabaseSync.prototype, 'close');
+    if (typeof nativeClose !== 'function') throw new TypeError('Expected native SQLite close');
+    const close = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementation(function (this: DatabaseSync) {
+      const location = this.location();
+      Reflect.apply(nativeClose, this, []);
+      if (location !== path) return;
+      if (condition === 'changed file') writeFileSync(path, marker);
+      if (condition === 'surviving side file') writeFileSync(`${path}-wal`, marker, { mode: 0o600 });
+      if (condition === 'unconfirmed close') throw new Error('Synthetic loss of SQLite close confirmation');
+    });
+    try {
+      expect(() => openSubscriptionDatabase(path)).toThrow(
+        condition === 'unconfirmed close' ? 'Resource cleanup failed' : 'storage_unusable',
+      );
+    } finally {
+      close.mockRestore();
+      exec.mockRestore();
+    }
+    const files =
+      condition === 'surviving side file' ? [basename(path), `${basename(path)}-wal`] : [basename(path)];
+    expect(readdirSync(dirname(path)).sort()).toEqual(files);
+    expect(readFileSync(path, 'utf8')).toBe(condition === 'changed file' ? marker : '');
+  },
+);
+
 function failFirstMigration(path: string) {
   const nativeExec = nativeExecutor();
   return vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
@@ -471,6 +530,34 @@ test('a damaged final WAL frame does not authorize startup from an earlier valid
   const before = snapshot(path);
   await observeRefusal(path, 'storage_unusable');
   expect(readFileSync(walPath).equals(wal)).toBe(true);
+  expectUntouched(path, before);
+});
+
+test('native WAL reuse can leave an unexplained old suffix that startup refuses unchanged', () => {
+  const source = selection();
+  const path = selection();
+  using native = fixture(source);
+  native.exec(`${versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
+  native.prepare(insertSubscription).run('fixture-subscription', 7);
+  const wideArguments = JSON.stringify({ fixture: 'x'.repeat(65_536) });
+  native.prepare('UPDATE subscriptions SET arguments_json = ?').run(wideArguments);
+  const previous = native.prepare('PRAGMA wal_checkpoint(RESTART)').get();
+  const previousSize = statSync(`${source}-wal`).size;
+  expect(previous?.busy).toBe(0);
+
+  native.prepare(insertSubscription).run('post-checkpoint-subscription', 8);
+  expect(statSync(`${source}-wal`).size).toBe(previousSize);
+  copyFileSync(source, path);
+  copyFileSync(`${source}-wal`, `${path}-wal`);
+  const current = native.prepare('PRAGMA wal_checkpoint(PASSIVE)').get();
+  const earlierFrames = previous?.log;
+  if (typeof earlierFrames !== 'number') throw new Error('Expected native WAL frame data');
+  expect(current?.busy).toBe(0);
+  expect(current?.log).toBeGreaterThan(0);
+  expect(current?.log).toBeLessThan(earlierFrames);
+
+  const before = snapshot(path);
+  expect(() => openSubscriptionDatabase(path)).toThrow('storage_unusable');
   expectUntouched(path, before);
 });
 
