@@ -1,7 +1,12 @@
-import type { RequestListener, ServerResponse } from 'node:http';
+import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/server';
-import type { HttpConfiguration } from '#src/configuration';
-import type { HttpMcpDispatch } from '#src/http-mcp';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
+
+export type HttpMcpDispatch = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  challenge: string,
+) => Promise<void>;
 
 const maxActiveRequests = 16;
 

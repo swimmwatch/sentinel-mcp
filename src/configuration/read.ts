@@ -1,4 +1,5 @@
 import { type LogLevel, logLevels } from '#src/logger';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
 
 export const logLevelVariable = 'SENTINEL_MCP_LOG_LEVEL';
 export const httpVariables = {
@@ -15,18 +16,6 @@ export const httpVariables = {
 
 export interface Configuration {
   readonly logLevel: LogLevel;
-}
-
-export interface HttpConfiguration {
-  readonly mcpPort: number;
-  readonly healthPort: number;
-  readonly allowedHosts: readonly string[];
-  readonly allowedOrigins: readonly string[];
-  readonly resource: string;
-  readonly issuer: string;
-  readonly jwksUrl: string;
-  readonly scope: string;
-  readonly ownerSubject: string;
 }
 
 /** Names the rejected setting without repeating its value. */

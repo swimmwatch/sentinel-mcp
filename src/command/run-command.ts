@@ -7,7 +7,7 @@ import {
   logLevelVariable,
   readConfiguration,
   readHttpConfiguration,
-} from '#src/configuration';
+} from '#src/configuration/read';
 import { createLogger, logLevels } from '#src/logger';
 import { metadata } from '#src/metadata';
 import { CleanupError } from '#src/resources';
