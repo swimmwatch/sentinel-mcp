@@ -369,6 +369,27 @@ export function createSubscriptionService(
         return { kind: 'ok', value: persistObservation(scope, row, at) };
       });
     },
+    readCurrentSigningSecret(id: string, name: string) {
+      if (!validSubscriptionId(id) || !validName(name)) return { kind: 'invalid' } as const;
+
+      return run<
+        { readonly generation: number; readonly secret: string; readonly observedAt: number } | undefined
+      >((scope) => {
+        const at = now();
+        if (!validTime(at)) return { kind: 'operational-failure' };
+
+        const row = scope.get(principal, id);
+        if (row?.name !== name) return { kind: 'ok', value: undefined };
+
+        const current = persistObservation(scope, row, at);
+        if (!current) return { kind: 'ok', value: undefined };
+
+        const { generation, secret } = current;
+        if (!validSecret(secret)) return { kind: 'operational-failure' };
+
+        return { kind: 'ok', value: { generation, secret, observedAt: at } };
+      });
+    },
     listActive(name: string): SubscriptionResult<readonly Subscription[]> {
       if (!validName(name)) return { kind: 'invalid' };
 

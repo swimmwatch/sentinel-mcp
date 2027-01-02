@@ -179,7 +179,8 @@ const recordingRefusals = {
   'operational-failure': 'Test Event recording failed.',
 } satisfies Record<Exclude<RecordTestEventResult['kind'], 'ok'>, string>;
 
-function prepareTestEventTool(recorder: TestEventRecorder, log: Log) {
+/** Prepare registration for the admitted HTTP MCP server. This does not create a request handler. */
+export function prepareTestEventTool(recorder: TestEventRecorder, log: Log) {
   const emptyArguments = { type: 'object', additionalProperties: false, properties: {} } as const;
   const inputSchema = fromJsonSchema(emptyArguments);
   const callSchema = fromJsonSchema({

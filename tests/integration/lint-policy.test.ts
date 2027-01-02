@@ -364,6 +364,21 @@ test.each([
     "export { createHash } from 'node:crypto';\n",
   ],
   [
+    'the first-attempt service using the saved-work operation, signer and subscription service type',
+    'src/events/first-test-attempt.ts',
+    "export { readUnstartedTestEvent } from '#src/events/record-test-event';\nexport { signTestEvent } from '#src/delivery/sign-test-event';\nexport type { SubscriptionService } from '#src/subscriptions/service';\n",
+  ],
+  [
+    'the signing adapter using the technical Event type and native HMAC',
+    'src/delivery/sign-test-event.ts',
+    "export type { TestEventRecord } from '#src/events/test-event';\nexport { createHmac } from 'node:crypto';\n",
+  ],
+  [
+    'the native adapter implementing the first-attempt port as a type-only edge',
+    'src/storage/test-event-operations.ts',
+    "export type { FirstTestEventAttemptPort } from '#src/events/first-test-attempt';\n",
+  ],
+  [
     'the Event storage adapter using its port, scoped owner type, failures and subscription owner checks',
     'src/storage/test-event-operations.ts',
     "export type { TestEventRecordingPort } from '#src/events/record-test-event';\nexport type { openSubscriptionDatabase } from '#src/storage/subscription-database';\nexport { StorageWriteError } from '#src/storage/failure';\nexport { activeSubscriptionGenerations } from '#src/storage/subscription-operations';\nexport { validSubscriptionId } from '#src/subscriptions/service';\n",
@@ -676,6 +691,31 @@ test.each([
     'stdio reaching the local Event service',
     'src/mcp/stdio/run-stdio.ts',
     "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
+  ],
+  [
+    'bootstrap binding the fixture-only first attempt',
+    'src/bootstrap/run.ts',
+    "export { runFirstTestEventAttempt } from '#src/events/first-test-attempt';\n",
+  ],
+  [
+    'the HTTP dispatcher binding the signer',
+    'src/mcp/http/dispatch.ts',
+    "export { signTestEvent } from '#src/delivery/sign-test-event';\n",
+  ],
+  [
+    'the signing adapter opening a connection',
+    'src/delivery/sign-test-event.ts',
+    "export { request } from 'node:https';\n",
+  ],
+  [
+    'the first-attempt service constructing a subscription service',
+    'src/events/first-test-attempt.ts',
+    "export { createSubscriptionService } from '#src/subscriptions/service';\n",
+  ],
+  [
+    'the native adapter reaching the first-attempt implementation instead of its port type',
+    'src/storage/test-event-operations.ts',
+    "export { runFirstTestEventAttempt } from '#src/events/first-test-attempt';\n",
   ],
   ...formsCrossings.map(([filePath, specifier]): [string, string, string] => {
     const hashbang = filePath === 'src/cli.ts' ? '#!/usr/bin/env node\n' : '';

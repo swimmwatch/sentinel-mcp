@@ -9,7 +9,9 @@
 !src/cli.ts
 !src/command/run-command.ts
 !src/configuration/read.ts
+!src/delivery/sign-test-event.ts
 !src/diagnostics/logger.ts
+!src/events/first-test-attempt.ts
 !src/events/record-test-event.ts
 !src/events/test-event.ts
 !src/forms/form.ts

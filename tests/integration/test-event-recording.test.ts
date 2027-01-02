@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { runFirstTestEventAttempt } from '@/events/first-test-attempt.js';
 import {
   createTestEventRecorder,
   readUnstartedTestEvent,
@@ -350,24 +351,125 @@ test('a native constraint rolls back allocation, rate, Event and the earlier att
   expect(afterCommit.state?.last_recorded_at_ms).toBe(start);
 });
 
-function afterNativeEventCommit(path: string, notice: () => void) {
+function afterNativeCommit(path: string, effect: (database: DatabaseSync) => boolean, notice: () => void) {
   const exec: unknown = Reflect.get(DatabaseSync.prototype, 'exec');
   if (typeof exec !== 'function') throw new Error('Expected native SQLite exec');
   let commits = 0;
   const spy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
     const ownedScope = this.isTransaction && this.location() === path;
     Reflect.apply(exec, this, [sql]);
-    if (!ownedScope || this.isTransaction) return;
+    if (!ownedScope || this.isTransaction || !effect(this)) return;
 
-    const saved = this.prepare('SELECT last_sequence FROM event_state').get();
-    if (saved?.last_sequence === 1) {
-      commits++;
-      notice();
-    }
+    commits++;
+    notice();
   });
 
   return { hits: () => commits, restore: () => spy.mockRestore() };
 }
+
+function afterNativeEventCommit(path: string, notice: () => void) {
+  return afterNativeCommit(
+    path,
+    (db) => db.prepare('SELECT last_sequence FROM event_state').get()?.last_sequence === 1,
+    notice,
+  );
+}
+
+function selectedFirstAttempt(path: string) {
+  const { database, recorder } = open(path);
+  const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => start);
+  expect(service.save(subscription('selected'))).toEqual({ kind: 'ok', value: 1 });
+  expect(recorder.record(live).kind).toBe('ok');
+  let received = 0;
+
+  return {
+    database,
+    service,
+    queue: sqliteTestEventQueue(database),
+    receipts: () => received,
+    receive: () => {
+      received += 1;
+
+      return Promise.resolve();
+    },
+  };
+}
+
+test('a candidate whose native first-attempt claim was lost reaches no receiver', async () => {
+  const { queue, service, receive, receipts } = selectedFirstAttempt(
+    join(temporaryWorkspace(), 'database.sqlite'),
+  );
+  let competingClaim: ReturnType<typeof queue.claimUnstarted> | undefined;
+  const laterConsumer: typeof queue = {
+    ...queue,
+    readUnstarted(validate) {
+      const read = queue.readUnstarted(validate);
+      if (read.kind === 'ok') {
+        const { event, subscription: selected } = read.work;
+        competingClaim = queue.claimUnstarted(event.eventId, selected);
+      }
+
+      return read;
+    },
+  };
+
+  expect(await runFirstTestEventAttempt(laterConsumer, service, receive)).toEqual({ kind: 'lost' });
+  expect(competingClaim).toBe('claimed');
+  expect(receipts()).toBe(0);
+  expect(readUnstartedTestEvent(queue)).toEqual({ kind: 'empty' });
+});
+
+test('revocation after native claim confirmation still refuses the isolated attempt', async () => {
+  const { database, queue, service, receive, receipts } = selectedFirstAttempt(
+    join(temporaryWorkspace(), 'database.sqlite'),
+  );
+  const observedClaim: typeof queue = {
+    ...queue,
+    claimUnstarted(eventId, selected) {
+      const result = queue.claimUnstarted(eventId, selected);
+      if (result === 'claimed') database.revokeAccess(Math.floor(start / 1_000));
+
+      return result;
+    },
+  };
+
+  expect(await runFirstTestEventAttempt(observedClaim, service, receive)).toEqual({ kind: 'ineligible' });
+  expect(receipts()).toBe(0);
+});
+
+test('loss of native first-attempt claim confirmation fences and never dispatches or replays', async () => {
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const { database, queue, service, receive, receipts } = selectedFirstAttempt(path);
+  const fault = afterNativeCommit(
+    path,
+    (db) => db.prepare('SELECT state FROM first_attempts').get()?.state === 'indeterminate',
+    () => {
+      throw new Error('Synthetic loss of first-attempt confirmation');
+    },
+  );
+  try {
+    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'unknown' });
+  } finally {
+    fault.restore();
+  }
+  expect(fault.hits()).toBe(1);
+  expect(database.isReady()).toBe(false);
+  expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'unavailable' });
+  database.close();
+
+  const recovered = open(path, 'existing').database;
+  const recoveredService = createSubscriptionService(
+    sqliteSubscriptions(recovered),
+    principal,
+    live,
+    () => start,
+  );
+  expect(readback(recovered).attempts[0]?.state).toBe('indeterminate');
+  expect(await runFirstTestEventAttempt(sqliteTestEventQueue(recovered), recoveredService, receive)).toEqual({
+    kind: 'empty',
+  });
+  expect(receipts()).toBe(0);
+});
 
 test('fixture wake follows native commit confirmation and scope release', () => {
   const path = join(temporaryWorkspace(), 'database.sqlite');

@@ -136,6 +136,21 @@ const roles = new Map<string, Role>([
       external: { 'node:path': 'value' },
     },
   ],
+  [
+    'src/delivery/sign-test-event',
+    { rank: 1, local: { 'src/events/test-event': 'type' }, external: { 'node:crypto': 'value' } },
+  ],
+  [
+    'src/events/first-test-attempt',
+    {
+      rank: 3,
+      local: {
+        'src/delivery/sign-test-event': 'value',
+        'src/events/record-test-event': 'value',
+        'src/subscriptions/service': 'type',
+      },
+    },
+  ],
   ['src/events/record-test-event', { rank: 1, local: { 'src/events/test-event': 'value' } }],
   ['src/events/test-event', { rank: 0, external: { 'node:crypto': 'value' } }],
   ['src/forms/rules', { rank: 1, local: { 'src/forms/form': 'type' } }],
@@ -212,6 +227,7 @@ const roles = new Map<string, Role>([
     {
       rank: 4,
       local: {
+        'src/events/first-test-attempt': 'type',
         'src/events/record-test-event': 'type',
         'src/storage/failure': 'value',
         'src/storage/subscription-database': 'type',

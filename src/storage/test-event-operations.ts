@@ -1,8 +1,5 @@
-import type {
-  TestEventAllocation,
-  TestEventQueuePort,
-  TestEventRecordingPort,
-} from '#src/events/record-test-event';
+import type { FirstTestEventAttemptPort } from '#src/events/first-test-attempt';
+import type { TestEventAllocation, TestEventRecordingPort } from '#src/events/record-test-event';
 import { StorageError, StorageWriteError } from '#src/storage/failure';
 import type { openSubscriptionDatabase } from '#src/storage/subscription-database';
 import { activeSubscriptionGenerations } from '#src/storage/subscription-operations';
@@ -93,8 +90,8 @@ export function sqliteTestEventRecording(database: Database): TestEventRecording
   };
 }
 
-/** Read one candidate on the exclusive owner, using its sealed scope for a SELECT only. */
-export function sqliteTestEventQueue(database: Database): TestEventQueuePort {
+/** Read and conditionally claim a first attempt on the same exclusive native owner. */
+export function sqliteTestEventQueue(database: Database): FirstTestEventAttemptPort {
   return {
     readUnstarted(validate) {
       if (!database.isReady()) return { kind: 'unavailable' };
@@ -123,6 +120,28 @@ export function sqliteTestEventQueue(database: Database): TestEventQueuePort {
         return { kind: 'ok', work: { event, subscription: { id, generation } } };
       } catch {
         return { kind: 'operational-failure' };
+      }
+    },
+    claimUnstarted(eventId, { id, generation }) {
+      if (!database.isReady()) return 'unavailable';
+
+      try {
+        return database.write((access) => {
+          // A claim may outlive this process. No subsequent path treats it as unstarted.
+          const claim = access.run(
+            `UPDATE first_attempts SET state = ?
+            WHERE event_id = ? AND subscription_id = ? AND subscription_generation = ? AND state = ?`,
+            'indeterminate',
+            eventId,
+            id,
+            generation,
+            'unstarted',
+          );
+
+          return claim.changes === 1 ? 'claimed' : 'lost';
+        });
+      } catch (error) {
+        return error instanceof StorageWriteError ? error.outcome : 'operational-failure';
       }
     },
   };

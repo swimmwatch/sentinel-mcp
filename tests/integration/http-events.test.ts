@@ -1,12 +1,17 @@
 import { join } from 'node:path';
+import { verifyWebhookRequest } from '@modelcontextprotocol/client/ext/events';
 import { createMcpHandler, McpServer, type McpServerOptions } from '@modelcontextprotocol/server';
 import { EventsExtension, type WebhookSender } from '@modelcontextprotocol/server/ext/events';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as z from 'zod/v4';
+import { runFirstTestEventAttempt } from '@/events/first-test-attempt.js';
+import { createTestEventRecorder, readUnstartedTestEvent } from '@/events/record-test-event.js';
+import { prepareTestEventTool } from '@/mcp/http/dispatch.js';
 import { createHttpEvents, createHttpEventsProtocol } from '@/mcp/http/events.js';
 import { createWebhookStore } from '@/mcp/http/webhook-store.js';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
 import { sqliteSubscriptions } from '@/storage/subscription-operations.js';
+import { sqliteTestEventQueue, sqliteTestEventRecording } from '@/storage/test-event-operations.js';
 import { createSubscriptionService } from '@/subscriptions/service.js';
 import { readJsonRpc } from '@tests/helpers/http-provider.js';
 import { discoverRequest } from '@tests/helpers/protocol.js';
@@ -21,11 +26,19 @@ const marker = 'synthetic-challenge-detail';
 const target = { name, arguments: {}, delivery: { url } };
 const subscription = { ...target, delivery: { mode: 'webhook', url, secret } };
 const protocol = discoverRequest.params._meta['io.modelcontextprotocol/protocolVersion'];
+const start = new Date('2027-01-01T00:00:00Z');
+const maxEnvelopeBytes = 262_144;
+const shortTtl = 60_000;
 
-function connect(options: McpServerOptions) {
+function connect(options: McpServerOptions, register?: (server: McpServer) => void) {
   const logger = {};
   const handler = createMcpHandler(
-    () => new McpServer({ name: 'events-fixture', version: '1' }, { ...options, logger }),
+    () => {
+      const server = new McpServer({ name: 'events-fixture', version: '1' }, { ...options, logger });
+      register?.(server);
+
+      return server;
+    },
     { legacy: 'reject', logger },
   );
   onTestFinished(() => handler.close());
@@ -61,13 +74,21 @@ type Reply = 'echo' | 'wrong echo' | 'redirect' | 'timeout' | 'sender error';
 
 function sdkFixture(reply: Reply) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+  vi.setSystemTime(start);
   onTestFinished(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
   });
   const database = openSubscriptionDatabase(join(temporaryWorkspace(), 'database.sqlite'));
   onTestFinished(database.close);
+  const queue = sqliteTestEventQueue(database);
+  const wakes: string[] = [];
+  const recorder = createTestEventRecorder(sqliteTestEventRecording(database), principal, Date.now, () => {
+    const saved = readUnstartedTestEvent(queue);
+    wakes.push(saved.kind);
+
+    return undefined;
+  });
   const service = createSubscriptionService(
     sqliteSubscriptions(database),
     principal,
@@ -103,17 +124,20 @@ function sdkFixture(reply: Reply) {
     payloadSchema: z.strictObject({ summary: z.string() }),
   });
   const setupProtocol = createHttpEventsProtocol();
-  const call = connect({
-    extensions: [
-      {
-        id: registry.id,
-        setup(context) {
-          setupProtocol(context);
-          registry.setup(context);
+  const call = connect(
+    {
+      extensions: [
+        {
+          id: registry.id,
+          setup(context) {
+            setupProtocol(context);
+            registry.setup(context);
+          },
         },
-      },
-    ],
-  });
+      ],
+    },
+    prepareTestEventTool(recorder, () => undefined),
+  );
   const active = () => {
     const result = service.listActive(name);
     if (result.kind !== 'ok') throw new Error(result.kind);
@@ -121,7 +145,7 @@ function sdkFixture(reply: Reply) {
     return result.value.map(({ id }) => id);
   };
 
-  return { active, call, observations };
+  return { active, call, database, observations, queue, service, wakes };
 }
 
 test('one synthetic SDK echo commits a subscription and repeat unsubscribe leaves it ended', async () => {
@@ -148,6 +172,225 @@ test('one synthetic SDK echo commits a subscription and repeat unsubscribe leave
   const foreignType = await call('events/unsubscribe', { ...target, name: 'synthetic-unknown-type' });
   expect(foreignType).toMatchObject({ error: { code: -32023, data: { kind: 'event' } } });
   expect(observations).toEqual([true]);
+});
+
+const subscriptionResult = z.object({ result: z.object({ id: z.string() }) });
+const toolResult = z.object({
+  result: z.object({ structuredContent: z.strictObject({ eventId: z.string() }) }),
+});
+
+type Fixture = ReturnType<typeof sdkFixture>;
+
+async function recordForSubscription(
+  { call }: Fixture,
+  params: typeof subscription & { ttlMs?: number } = subscription,
+) {
+  const { id } = subscriptionResult.parse(await call('events/subscribe', params)).result;
+  const result = await call('tools/call', { name: 'server_test', arguments: {} });
+  const { eventId } = toolResult.parse(result).result.structuredContent;
+
+  return { id, eventId };
+}
+
+function savedEnvelope(database: Fixture['database'], eventId: string) {
+  const [persisted] = database.write((access) =>
+    access.all('SELECT CAST(body AS BLOB) AS bytes, occurred_at_ms FROM events WHERE event_id = ?', eventId),
+  );
+  if (!(persisted?.bytes instanceof Uint8Array)) throw new Error('Expected the saved Event bytes');
+
+  return { bytes: Buffer.from(persisted.bytes), occurredAt: persisted.occurred_at_ms };
+}
+
+function padEnvelope(database: Fixture['database'], eventId: string, byteLength: number) {
+  const { bytes } = savedEnvelope(database, eventId);
+  const padded = bytes.toString().padEnd(byteLength, ' ');
+  const isOversizedFixture = byteLength > maxEnvelopeBytes;
+  database.write((access) => {
+    // The oversized candidate represents a readback fault on this disposable owner only.
+    if (isOversizedFixture) access.run('PRAGMA ignore_check_constraints = ON');
+    access.run('UPDATE events SET body = ? WHERE event_id = ?', padded, eventId);
+    if (isOversizedFixture) access.run('PRAGMA ignore_check_constraints = OFF');
+  });
+  expect(savedEnvelope(database, eventId).bytes.byteLength).toBe(byteLength);
+}
+
+function countReceipts(reply = () => Promise.resolve()) {
+  let count = 0;
+
+  return {
+    count: () => count,
+    receive: () => {
+      count += 1;
+
+      return reply();
+    },
+  };
+}
+
+test('the real fieldless tool wakes only after its verified subscription work is saved', async () => {
+  const fixture = sdkFixture('echo');
+  const { queue, wakes } = fixture;
+  const { id, eventId } = await recordForSubscription(fixture);
+  const saved = readUnstartedTestEvent(queue);
+  if (saved.kind !== 'ok') throw new Error(saved.kind);
+
+  expect(saved.work.event.eventId === eventId).toBe(true);
+  expect(saved.work.subscription.id === id).toBe(true);
+  expect(wakes).toEqual(['ok']);
+});
+
+test.each(['recorded', 'exact-size'] as const)(
+  'the independent receiver verifies the %s saved first attempt after native claim release',
+  async (size) => {
+    const fixture = sdkFixture('echo');
+    const { call, database, queue, service } = fixture;
+    const { id, eventId } = await recordForSubscription(fixture, { ...subscription, ttlMs: shortTtl });
+    if (size === 'exact-size') padEnvelope(database, eventId, maxEnvelopeBytes);
+
+    // Refresh the same lifetime before its original expiry, then attempt after that deadline.
+    vi.setSystemTime(start.getTime() + 30_000);
+    const refreshed = subscriptionResult.parse(await call('events/subscribe', subscription));
+    expect(refreshed.result.id === id).toBe(true);
+    const { bytes, occurredAt } = savedEnvelope(database, eventId);
+
+    vi.setSystemTime(start.getTime() + 61_234);
+    const observed: Readonly<Record<string, boolean>>[] = [];
+    const receive: Parameters<typeof runFirstTestEventAttempt>[2] = async (attempt) => {
+      // Entering another native scope is possible only after the claim has released the owner.
+      const [claimed] = database.write((access) =>
+        access.all('SELECT state FROM first_attempts WHERE event_id = ?', eventId),
+      );
+      const { headers, body } = attempt;
+      const request = new Request('https://receiver.invalid/', { method: 'POST', headers, body });
+      const actual = Buffer.from(await request.clone().arrayBuffer());
+      const verified = await verifyWebhookRequest(request, {
+        forSubscription: (seenId) => (seenId === id ? [secret] : undefined),
+        pending: () => [],
+      });
+
+      observed.push({
+        claimConfirmed: claimed?.state === 'indeterminate',
+        bodyAndHeadersOnly: Object.keys(attempt).toSorted().join(',') === 'body,headers',
+        bytesEqual: actual.equals(bytes),
+        jsonContentType: request.headers.get('content-type') === 'application/json',
+        currentKeyOnly: request.headers.get('webhook-signature')?.split(' ').length === 1,
+        signedAt: request.headers.get('webhook-timestamp') === '1798761661',
+        accepted: verified.kind === 'event',
+        expectedLifetime: verified.kind === 'event' && verified.subscriptionId === id,
+        idsMatch:
+          verified.kind === 'event' && verified.webhookId === eventId && verified.event.eventId === eventId,
+        occurrenceMatches:
+          verified.kind === 'event' &&
+          verified.event.timestamp === '2027-01-01T00:00:00.000Z' &&
+          occurredAt === start.getTime(),
+      });
+    };
+
+    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'attempted' });
+    expect(observed).toEqual([
+      {
+        claimConfirmed: true,
+        bodyAndHeadersOnly: true,
+        bytesEqual: true,
+        jsonContentType: true,
+        currentKeyOnly: true,
+        signedAt: true,
+        accepted: true,
+        expectedLifetime: true,
+        idsMatch: true,
+        occurrenceMatches: true,
+      },
+    ]);
+    expect(await runFirstTestEventAttempt(queue, service, receive)).toEqual({ kind: 'empty' });
+    expect(observed).toHaveLength(1);
+    expect(fixture.observations).toEqual([true]);
+  },
+);
+
+test('one excess encoded byte in the saved envelope never reaches the isolated receiver', async () => {
+  const fixture = sdkFixture('echo');
+  const { database, queue, service } = fixture;
+  const { eventId } = await recordForSubscription(fixture);
+  padEnvelope(database, eventId, maxEnvelopeBytes + 1);
+  const receiver = countReceipts();
+
+  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({
+    kind: 'operational-failure',
+  });
+  expect(receiver.count()).toBe(0);
+  const [candidate] = database.write((access) =>
+    access.all('SELECT state FROM first_attempts WHERE event_id = ?', eventId),
+  );
+  expect(candidate?.state).toBe('unstarted');
+});
+
+test.each(['foreign owner', 'other type', 'expiry', 'cancellation', 'revocation', 'missing'] as const)(
+  'current state refuses saved work for %s before the isolated receiver',
+  async (scenario) => {
+    const fixture = sdkFixture('echo');
+    const { call, database, queue, service } = fixture;
+    const { id, eventId } = await recordForSubscription(fixture, { ...subscription, ttlMs: shortTtl });
+    const receiver = countReceipts();
+    let owner = service;
+
+    switch (scenario) {
+      case 'foreign owner':
+        owner = createSubscriptionService(
+          sqliteSubscriptions(database),
+          'other-owner',
+          new AbortController().signal,
+        );
+        break;
+      case 'other type':
+        database.write((access) =>
+          access.run('UPDATE subscriptions SET name = ? WHERE id = ?', 'other.event', id),
+        );
+        break;
+      case 'expiry':
+        vi.setSystemTime(start.getTime() + shortTtl);
+        break;
+      case 'cancellation':
+        await call('events/unsubscribe', target);
+        break;
+      case 'revocation':
+        database.revokeAccess(Math.floor(start.getTime() / 1_000));
+        break;
+      case 'missing':
+        database.write((access) =>
+          access.run('UPDATE first_attempts SET subscription_id = ? WHERE event_id = ?', 'missing', eventId),
+        );
+        break;
+    }
+
+    expect(await runFirstTestEventAttempt(queue, owner, receiver.receive)).toEqual({ kind: 'ineligible' });
+    expect(receiver.count()).toBe(0);
+  },
+);
+
+test('a replacement with the same subscription ID cannot receive the former lifetime’s work', async () => {
+  const fixture = sdkFixture('echo');
+  const { call, queue, service } = fixture;
+  const { id } = await recordForSubscription(fixture);
+  await call('events/unsubscribe', target);
+  const replacement = subscriptionResult.parse(await call('events/subscribe', subscription));
+  const receiver = countReceipts();
+
+  expect(replacement.result.id === id).toBe(true);
+  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({ kind: 'ineligible' });
+  expect(receiver.count()).toBe(0);
+});
+
+test('a refused in-memory receiver leaves attempted work ineligible for replay', async () => {
+  const fixture = sdkFixture('echo');
+  const { queue, service } = fixture;
+  await recordForSubscription(fixture);
+  const receiver = countReceipts(() => Promise.reject(new Error(marker)));
+
+  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({
+    kind: 'receiver-failed',
+  });
+  expect(await runFirstTestEventAttempt(queue, service, receiver.receive)).toEqual({ kind: 'empty' });
+  expect(receiver.count()).toBe(1);
 });
 
 test.each([
