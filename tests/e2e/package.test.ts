@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { chmodSync, existsSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { text } from 'node:stream/consumers';
@@ -92,10 +94,12 @@ test('an MCP client connects, reads the identity and disconnects', async () => {
   await client.ping();
 });
 
-test('configured HTTP ports do not activate listeners in default stdio or help', async () => {
+test('default stdio, help and version do not open configured HTTP listeners or storage', async () => {
   const { env, ports } = await startProvider();
+  const path = env.SENTINEL_MCP_DATABASE_PATH;
   const { child, finish } = await startServer(env);
   await httpPorts(ports.mcp, ports.health);
+  expect(existsSync(path)).toBe(false);
   child.stdin.end();
   expect(await finish()).toMatchObject(cleanStop);
 
@@ -107,7 +111,16 @@ test('configured HTTP ports do not activate listeners in default stdio or help',
   });
   expect(result).toMatchObject({ status: 0, stderr: '' });
   expect(result.stdout).toContain('Usage: sentinel-mcp');
+  expect(result.stdout).toContain('SENTINEL_MCP_DATABASE_PATH');
+  const version = spawnSync(process.execPath, [installed.entry, '--http', '--version'], {
+    cwd: installed.consumer,
+    env,
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+  expect(version).toMatchObject({ status: 0, stdout: `${manifest.version}\n`, stderr: '' });
   await httpPorts(ports.mcp, ports.health);
+  expect(existsSync(path)).toBe(false);
 });
 
 async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: number }) {
@@ -134,6 +147,87 @@ async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: n
   expect(await observe(started.promise)).toBe(true);
   return { child, stdout, stderr, finish, stopping: () => observe(stopping.promise) };
 }
+
+function refusedHttp(env: NodeJS.ProcessEnv, reason: string, marker: string) {
+  const result = spawnSync(process.execPath, [installed.entry, '--http'], {
+    cwd: installed.consumer,
+    env,
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+  expect([result.status, result.signal, result.stdout === '']).toEqual([1, null, true]);
+  expect(result.stderr.includes(marker)).toBe(false);
+  expect(result.stderr.includes('server.started')).toBe(false);
+  expect(result.stderr.includes(reason)).toBe(true);
+}
+
+test('packaged HTTP rejects missing and unusable database selections without listening', async () => {
+  const { env, ports } = await startProvider();
+  const marker = 'synthetic-state.sqlite';
+  const path = join(dirname(env.SENTINEL_MCP_DATABASE_PATH), 'missing-directory', marker);
+  refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: undefined }, 'invalid_configuration', marker);
+  refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: path }, 'storage_unusable', marker);
+  expect(existsSync(path)).toBe(false);
+  writeFileSync(env.SENTINEL_MCP_DATABASE_PATH, 'synthetic damaged database', { mode: 0o600 });
+  refusedHttp(env, 'storage_unusable', marker);
+  await httpPorts(ports.mcp, ports.health);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'packaged HTTP refuses exposed files and linked side files',
+  async () => {
+    const { env, ports } = await startProvider();
+    const path = env.SENTINEL_MCP_DATABASE_PATH;
+    const marker = 'synthetic-state.sqlite';
+    writeFileSync(path, '', { mode: 0o600 });
+    chmodSync(path, 0o644);
+    refusedHttp(env, 'storage_unusable', marker);
+    chmodSync(path, 0o600);
+    const directory = dirname(path);
+    chmodSync(directory, 0o755);
+    try {
+      refusedHttp(env, 'storage_unusable', marker);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    symlinkSync(path, `${path}-wal`);
+    refusedHttp(env, 'storage_unusable', marker);
+    expect(statSync(path, { throwIfNoEntry: false })?.size).toBe(0);
+    await httpPorts(ports.mcp, ports.health);
+  },
+);
+
+test('only one installed HTTP process owns the selected store until it stops', async () => {
+  const owner = await startProvider();
+  const challenger = await startProvider();
+  const path = owner.env.SENTINEL_MCP_DATABASE_PATH;
+  const env = { ...challenger.env, SENTINEL_MCP_DATABASE_PATH: path };
+  const marker = 'synthetic-state.sqlite';
+  const running = await startHttp(owner.env, owner.ports);
+  expect((await exchange(owner.ports.health, { path: '/healthz' })).status).toBe(200);
+  expect((await exchange(owner.ports.health, { path: '/readyz' })).status).toBe(200);
+  const privateFiles =
+    process.platform === 'win32' ||
+    [path, `${path}-wal`].every((file) => {
+      const info = statSync(file, { throwIfNoEntry: false });
+      return info !== undefined && (info.mode & 0o777) === 0o600;
+    });
+  expect(privateFiles).toBe(true);
+  refusedHttp(env, 'storage_busy', marker);
+  await httpPorts(challenger.ports.mcp, challenger.ports.health);
+  expect((await exchange(owner.ports.health, { path: '/readyz' })).status).toBe(200);
+
+  expect(running.child.kill('SIGTERM')).toBe(true);
+  const exit: unknown[] = await running.finish();
+  const [code, signal] = exit;
+  expect(process.platform === 'win32' || (code === 0 && signal === null)).toBe(true);
+  expect(await running.stdout).toBe('');
+  expect((await running.stderr).includes(marker)).toBe(false);
+  const reopened = await startHttp(env, challenger.ports);
+  expect((await exchange(challenger.ports.health, { path: '/readyz' })).status).toBe(200);
+  expect(reopened.child.kill('SIGTERM')).toBe(true);
+  await reopened.finish();
+});
 
 test('a configured owner discovers the offline-installed HTTP package on the modern revision', async () => {
   const { env, ports, sign } = await startProvider();
@@ -192,6 +286,17 @@ test.skipIf(process.platform === 'win32')(
         () => undefined,
       );
       expect(health).toBe(200);
+      expect((await exchange(ports.health, { path: '/readyz' })).status).toBe(503);
+      const nextPorts = await httpPorts();
+      refusedHttp(
+        {
+          ...env,
+          SENTINEL_MCP_HTTP_PORT: String(nextPorts.mcp),
+          SENTINEL_MCP_HEALTH_PORT: String(nextPorts.health),
+        },
+        'storage_busy',
+        'synthetic-state.sqlite',
+      );
       release.resolve();
       const response = await discovery;
       expect(response.status).toBe(200);
