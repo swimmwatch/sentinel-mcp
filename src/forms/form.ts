@@ -559,11 +559,15 @@ function groupIssues<Path extends FormPath>(issues: readonly FormIssue<string, P
 
 function copyValue<Value>(value: Value): Value {
   // Forms carries plain records, lists, scalars and Dates, not arbitrary instances or capabilities.
-  assertDetachable(value, new Set());
-  return structuredClone(value);
+  const ownOnlyRecords: object[] = [];
+  assertDetachable(value, new Set(), ownOnlyRecords);
+  // Clone the record references with the value so their copies can recover the null prototypes lost in cloning.
+  const copy = structuredClone({ value, ownOnlyRecords });
+  for (const record of copy.ownOnlyRecords) Object.setPrototypeOf(record, null);
+  return copy.value;
 }
 
-function assertDetachable(value: unknown, seen: Set<object>): void {
+function assertDetachable(value: unknown, seen: Set<object>, ownOnlyRecords: object[]): void {
   if (typeof value === 'symbol' || typeof value === 'function') throw new DeclarationError();
   if (!isRecord(value) || seen.has(value)) return;
   const prototype: unknown = Object.getPrototypeOf(value);
@@ -575,9 +579,10 @@ function assertDetachable(value: unknown, seen: Set<object>): void {
   const expected = array ? Array.prototype : Object.prototype;
   if (prototype !== expected && prototype !== null) throw new DeclarationError();
   seen.add(value);
+  if (!array && prototype === null) ownOnlyRecords.push(value);
   for (const key of Reflect.ownKeys(value)) {
     if (array && key === 'length') continue;
-    assertDetachable(detachableProperty(value, key), seen);
+    assertDetachable(detachableProperty(value, key), seen, ownOnlyRecords);
   }
 }
 

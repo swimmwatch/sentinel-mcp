@@ -891,6 +891,56 @@ it('gives form clean only own values even for names inherited by ordinary object
   expect(form.run(command, undefined, signal)).toEqual({ kind: 'valid', value: ['absent', 'absent'] });
 });
 
+it('keeps omitted optional names absent in cleaned output and in nested values passed to form clean', () => {
+  interface Label {
+    toString?: string;
+  }
+  interface Command extends Label {
+    nested: Label;
+  }
+  const optionalLabel = { optional: true, nullCode: 'not-null', node: field<string, undefined>() } as const;
+  const label = defineForm<Label, undefined, Label, Partial<Label>>({
+    keys: ['toString'],
+    fields: { toString: optionalLabel },
+    clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+  });
+  const form = defineForm<Command, undefined, Command, { fields: Partial<Command>; sawNestedLabel: boolean }>(
+    {
+      keys: ['toString', 'nested'],
+      fields: {
+        toString: optionalLabel,
+        nested: { required: 'missing', nullCode: 'not-null', node: child(label) },
+      },
+      clean: {
+        issues: [],
+        run: (fields) => ({
+          kind: 'accept',
+          value: { fields, sawNestedLabel: fields.nested?.toString !== undefined },
+        }),
+      },
+    },
+  );
+  const input: Command = { toString: 'outer', nested: { toString: 'inner' } };
+  const signal = new AbortController().signal;
+  expect(form.run(input, undefined, signal)).toEqual({
+    kind: 'valid',
+    value: { fields: { toString: 'outer', nested: { toString: 'inner' } }, sawNestedLabel: true },
+  });
+
+  delete input.toString;
+  delete input.nested.toString;
+  const result = form.run(input, undefined, signal);
+  expect(result.kind).toBe('valid');
+  if (result.kind !== 'valid') return;
+  const { fields, sawNestedLabel } = result.value;
+  const { nested } = fields;
+  expect({
+    rootHasLabel: 'toString' in fields,
+    nestedHasLabel: nested === undefined ? undefined : 'toString' in nested,
+    sawNestedLabel,
+  }).toEqual({ rootHasLabel: false, nestedHasLabel: false, sawNestedLabel: false });
+});
+
 it('refuses impossible declarations before invoking the form', () => {
   const node = field<string, undefined>();
   const define = (extra: object) =>
