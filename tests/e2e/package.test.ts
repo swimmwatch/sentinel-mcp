@@ -1,10 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import process from 'node:process';
+import { createInterface } from 'node:readline';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
+import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { installPackedPackage } from '@tests/helpers/installed-package.js';
 import { initializeRequest } from '@tests/helpers/protocol.js';
 import { createWorkspace } from '@tests/helpers/workspace.js';
@@ -23,9 +25,9 @@ afterAll(() => {
   workspace.remove();
 });
 
-/** Start the installed command with an empty environment and wait for the initialize response. */
-async function startServer() {
-  const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env: {} });
+/** Start the installed command in its default mode and wait for the initialize response. */
+async function startServer(env: NodeJS.ProcessEnv = {}) {
+  const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env });
   onTestFinished(() => {
     child.kill('SIGKILL');
   });
@@ -89,6 +91,127 @@ test('an MCP client connects, reads the identity and disconnects', async () => {
   expect(client.getServerVersion()).toMatchObject({ name: manifest.name, version: manifest.version });
   await client.ping();
 });
+
+test('configured HTTP ports do not activate listeners in default stdio or help', async () => {
+  const { env, ports } = await startProvider();
+  const { child, finish } = await startServer(env);
+  await httpPorts(ports.mcp, ports.health);
+  child.stdin.end();
+  expect(await finish()).toMatchObject(cleanStop);
+
+  const result = spawnSync(process.execPath, [installed.entry, '--http', '--help'], {
+    cwd: installed.consumer,
+    env,
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+  expect(result).toMatchObject({ status: 0, stderr: '' });
+  expect(result.stdout).toContain('Usage: sentinel-mcp');
+  await httpPorts(ports.mcp, ports.health);
+});
+
+async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: number }) {
+  const child = spawn(process.execPath, [installed.entry, '--http'], { cwd: installed.consumer, env });
+  const closed = once(child, 'close');
+  const stdout = text(child.stdout);
+  const stderr = text(child.stderr);
+  const lines = createInterface({ input: child.stderr });
+  onTestFinished(async () => {
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+    await httpPorts(ports.mcp, ports.health);
+  });
+  const started = Promise.withResolvers<boolean>();
+  const stopping = Promise.withResolvers<boolean>();
+  lines.on('line', (line) => {
+    if (line.includes('"event":"server.started"')) started.resolve(true);
+    if (line.includes('"event":"server.stopping"')) stopping.resolve(true);
+  });
+  const watchdog = AbortSignal.timeout(processTimeoutMs);
+  const finish = () => Promise.race([closed, once(child, 'close', { signal: watchdog })]);
+  const observe = (event: Promise<boolean>) => Promise.race([event, finish().then(() => false)]);
+  expect(await observe(started.promise)).toBe(true);
+  return { child, stdout, stderr, finish, stopping: () => observe(stopping.promise) };
+}
+
+test('a configured owner discovers the offline-installed HTTP package on the modern revision', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stdout, stderr, finish } = await startHttp(env, ports);
+  expect((await exchange(ports.health, { path: '/readyz' })).status).toBe(200);
+  const token = await sign();
+  const response = await discover(ports.mcp, token);
+  expect(response.status).toBe(200);
+  expect(response.body.includes(token)).toBe(false);
+  expect(response.headers['mcp-session-id'] === undefined).toBe(true);
+  expect(readJsonRpc(response.body)).toMatchObject({
+    jsonrpc: '2.0',
+    id: 0,
+    result: {
+      supportedVersions: ['2026-07-28'],
+      _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version } },
+    },
+  });
+
+  child.kill('SIGTERM');
+  const exit: unknown[] = await finish();
+  const [code, signal] = exit;
+  // Windows terminates the child instead of delivering SIGTERM.
+  expect(process.platform === 'win32' || (code === 0 && signal === null)).toBe(true);
+  expect((await stdout) === '').toBe(true);
+  const diagnostics = await stderr;
+  expect(
+    [token, env.SENTINEL_MCP_HTTP_OWNER_SUBJECT, env.SENTINEL_MCP_HTTP_JWKS_URL].some((value) =>
+      diagnostics.includes(value),
+    ),
+  ).toBe(false);
+});
+
+// Windows terminates the child instead of delivering SIGTERM.
+test.skipIf(process.platform === 'win32')(
+  'a repeated SIGTERM does not interrupt an installed HTTP drain',
+  async () => {
+    const release = Promise.withResolvers<void>();
+    const { env, ports, sign, keysRequested } = await startProvider({ holdKeys: release.promise });
+    const { child, stdout, stderr, finish, stopping } = await startHttp(env, ports);
+    const token = await sign();
+    const discovery = discover(ports.mcp, token);
+    void discovery.catch(() => undefined);
+    try {
+      await Promise.race([
+        keysRequested,
+        discovery.then(() => {
+          throw new Error('Discovery ended before reaching the held verification request');
+        }),
+      ]);
+      expect(child.kill('SIGTERM')).toBe(true);
+      expect(await stopping()).toBe(true);
+      expect(child.kill('SIGTERM')).toBe(true);
+      const health = await exchange(ports.health, { path: '/healthz' }).then(
+        ({ status }) => status,
+        () => undefined,
+      );
+      expect(health).toBe(200);
+      release.resolve();
+      const response = await discovery;
+      expect(response.status).toBe(200);
+      expect(readJsonRpc(response.body)).toMatchObject({
+        result: { _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name } } },
+      });
+      expect(await finish()).toEqual([0, null]);
+      expect(await stdout).toBe('');
+      const diagnostics = await stderr;
+      expect(diagnostics.match(/"event":"[a-z.]+"/gu)).toEqual([
+        '"event":"server.started"',
+        '"event":"server.stopping"',
+        '"event":"server.stopped"',
+      ]);
+      expect(diagnostics.includes(token)).toBe(false);
+    } finally {
+      release.resolve();
+    }
+  },
+);
 
 test('the end of input alone stops the process and leaves only protocol messages on stdout', async () => {
   const { child, finish } = await startServer();
