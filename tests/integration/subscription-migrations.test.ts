@@ -571,9 +571,17 @@ test('a confirmed v3 rollback preserves the prior store and its verified copy', 
     }
     nativeExec(this, sql);
   });
+  const duplicateSingleton: unknown = expect.objectContaining({
+    code: 'ERR_SQLITE_ERROR',
+    message: 'UNIQUE constraint failed: event_state.singleton',
+  });
   try {
     expect(() => openSubscriptionDatabase(path)).toThrow(
-      expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }),
+      expect.objectContaining({
+        code: 'storage_write_failed',
+        outcome: 'not_committed',
+        cause: duplicateSingleton,
+      }),
     );
   } finally {
     exec.mockRestore();
@@ -817,6 +825,18 @@ test('startup refuses v2 with an invalid generation watermark in committed WAL b
   walFixture(path, { extraSql: 'UPDATE subscription_state SET last_generation = 6', schema: versionTwo });
   const before = snapshot(path);
   expect(() => openSubscriptionDatabase(path)).toThrow('storage_unusable');
+  expectUntouched(path, before);
+});
+
+test('startup refuses an Event in a v3 store with initial recording state without changing the files', () => {
+  const path = selection();
+  openSubscriptionDatabase(path).close();
+  {
+    using native = new DatabaseSync(path);
+    native.exec("INSERT INTO events VALUES ('synthetic-event', 'server.test', 1, '{}')");
+  }
+  const before = snapshot(path);
+  expect(() => openSubscriptionDatabase(path).close()).toThrow('storage_unusable');
   expectUntouched(path, before);
 });
 

@@ -124,7 +124,8 @@ function stateMatches(query: Query): boolean {
 }
 
 function eventStateMatches(query: Query): boolean {
-  const states = query('SELECT singleton FROM event_state');
+  const states = query(`SELECT singleton FROM event_state
+    WHERE last_sequence > 0 OR NOT EXISTS (SELECT 1 FROM events)`);
   const [state] = states;
   if (states.length !== 1 || state?.singleton !== 1) return false;
 
