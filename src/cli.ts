@@ -4,11 +4,11 @@ import { runCommand } from '#src/command';
 
 const forcedExitDelayMs = 1000;
 const shutdown = new AbortController();
+const requestStop = () => shutdown.abort();
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    shutdown.abort();
-  });
+  // Keep the handler installed so another signal cannot bypass cleanup.
+  process.on(signal, requestStop);
 }
 // A host that closed stderr must not interrupt cleanup.
 process.stderr.on('error', () => undefined);
