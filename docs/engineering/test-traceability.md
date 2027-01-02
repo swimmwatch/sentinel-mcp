@@ -50,6 +50,8 @@ Watcher determinism, script isolation and live delivery to Dot are not covered b
 
 **SNT-13-02 and SNT-13-06 (migration and outcomes):** The [native migrations suite](../../tests/integration/subscription-migrations.test.ts) observes new-store initialization, strict schema and metadata refusal, private pre-change copy and committed WAL readback, repeat startup, separate copy failure and atomic migration/version rollback. A controlled loss of confirmation after a real commit demonstrates the unknown-outcome fence, no automatic retry and exclusive recovery with reread. It does not classify an arbitrary native error as ambiguous, verify a shipped older reader, or implement subscription or revocation operations.
 
+The same native migration suite checks retry after verified first-migration rollback, preservation after lost confirmation or path replacement, refusal of a damaged WAL suffix despite a valid committed prefix, ordinary SHM migration followed by stop and reopen, unrelated SHM refusal, and retention of both backup sync and descriptor-close failures.
+
 The [offline context check](../../tests/integration/container-build-inputs.test.ts) compares the stdio application's exact source allowlist with the runtime sources. It does not build or run the image.
 
 ## SNT-11 application container

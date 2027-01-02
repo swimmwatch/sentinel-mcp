@@ -1,9 +1,11 @@
 import {
   closeSync,
   copyFileSync,
+  fsyncSync,
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,6 +17,11 @@ import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
 import { configuration, probeFreePorts, start } from '@tests/helpers/http-command.js';
 import { exchange } from '@tests/helpers/http-provider.js';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const native = await importOriginal<{ closeSync: typeof closeSync; fsyncSync: typeof fsyncSync }>();
+  return { ...native, closeSync: vi.fn(native.closeSync), fsyncSync: vi.fn(native.fsyncSync) };
+});
 
 // Persisted version 1 fixture, not a released product schema or an import from the migrations.
 const versionOne = `
@@ -66,12 +73,12 @@ test('startup creates the current owned schema without backing up a new store', 
   expect(storedVersion(path)).toBe(2);
 });
 
-function walFixture(path: string, extraWalSql?: string): void {
+function walFixture(path: string, options: { extraSql?: string; includeShm?: boolean } = {}): void {
   const source = selection();
   using database = fixture(source);
   database.exec(`${versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
   database.prepare(insertSubscription).run('fixture-subscription', 7);
-  if (extraWalSql) database.exec(extraWalSql);
+  if (options.extraSql) database.exec(options.extraSql);
   copyFileSync(source, path);
   const mainOnly = selection();
   copyFileSync(source, mainOnly);
@@ -79,47 +86,51 @@ function walFixture(path: string, extraWalSql?: string): void {
   expect(storedSubscriptions(uncheckpointedMain)).toEqual([]);
   // Keep the committed WAL frames and main image as they stood before the writer closed/checkpointed.
   copyFileSync(`${source}-wal`, `${path}-wal`);
-  if (extraWalSql) copyFileSync(`${source}-shm`, `${path}-shm`);
+  if (options.includeShm) copyFileSync(`${source}-shm`, `${path}-shm`);
 }
 
 function storedSubscriptions(database: DatabaseSync) {
   return database.prepare('SELECT * FROM subscriptions ORDER BY id').all();
 }
 
-test('the HTTP command migrates and retains committed WAL rows in both the store and private prior copy', async () => {
-  const path = selection();
-  walFixture(path);
-  const ports = await probeFreePorts();
-  const env = configuration(ports, path);
-  const command = start(['--http'], env);
-  await command.running();
-  const ready = await exchange(ports.health, { path: '/readyz' });
-  expect(ready.status).toBe(200);
-  command.stop.abort();
-  expect(await command.result).toMatchObject({ code: 0, protocol: '' });
+test.each([false, true])(
+  'the HTTP command migrates and retains committed WAL rows (ordinary SHM: %s)',
+  async (includeShm) => {
+    const path = selection();
+    walFixture(path, { includeShm });
+    const ports = await probeFreePorts();
+    const env = configuration(ports, path);
+    const command = start(['--http'], env);
+    await command.running();
+    const ready = await exchange(ports.health, { path: '/readyz' });
+    expect(ready.status).toBe(200);
+    command.stop.abort();
+    expect(await command.result).toMatchObject({ code: 0, protocol: '' });
 
-  const copy = `${path}.pre-v2.sqlite`;
-  const copyMode = statSync(copy).mode;
-  expect(process.platform === 'win32' || (copyMode & 0o777) === 0o600).toBe(true);
-  expect(storedVersion(copy)).toBe(1);
-  expect(storedVersion(path)).toBe(2);
-  {
-    using prior = new DatabaseSync(copy, { readOnly: true });
-    using migrated = new DatabaseSync(path, { readOnly: true });
-    expect(storedSubscriptions(prior)).toMatchObject([
-      { id: 'fixture-subscription', generation: 7, previous_secret_expires_at: 30 },
-    ]);
-    expect(storedSubscriptions(migrated)).toEqual(storedSubscriptions(prior));
-    expect(migrated.prepare('SELECT last_generation FROM subscription_state').get()).toEqual({
-      last_generation: 7,
-    });
-  }
-  const repeat = start(['--http'], env);
-  await repeat.running();
-  repeat.stop.abort();
-  expect(await repeat.result).toMatchObject({ code: 0, protocol: '' });
-  await probeFreePorts(ports);
-});
+    const copy = `${path}.pre-v2.sqlite`;
+    expect(readdirSync(dirname(path)).sort()).toEqual([basename(path), basename(copy)].sort());
+    const copyMode = statSync(copy).mode;
+    expect(process.platform === 'win32' || (copyMode & 0o777) === 0o600).toBe(true);
+    expect(storedVersion(copy)).toBe(1);
+    expect(storedVersion(path)).toBe(2);
+    {
+      using prior = new DatabaseSync(copy, { readOnly: true });
+      using migrated = new DatabaseSync(path, { readOnly: true });
+      expect(storedSubscriptions(prior)).toMatchObject([
+        { id: 'fixture-subscription', generation: 7, previous_secret_expires_at: 30 },
+      ]);
+      expect(storedSubscriptions(migrated)).toEqual(storedSubscriptions(prior));
+      expect(migrated.prepare('SELECT last_generation FROM subscription_state').get()).toEqual({
+        last_generation: 7,
+      });
+    }
+    const repeat = start(['--http'], env);
+    await repeat.running();
+    repeat.stop.abort();
+    expect(await repeat.result).toMatchObject({ code: 0, protocol: '' });
+    await probeFreePorts(ports);
+  },
+);
 
 function nativeExecutor() {
   const method: unknown = Reflect.get(DatabaseSync.prototype, 'exec');
@@ -129,28 +140,20 @@ function nativeExecutor() {
   };
 }
 
-test('a native constraint failure during migration rolls back both the schema and stamped version', () => {
-  const path = selection();
-  {
-    using prior = fixture(path);
-    prior.exec(versionOne);
-    prior.prepare(insertSubscription).run('fixture-subscription', 7);
-  }
+function failFirstMigration(path: string) {
   const nativeExec = nativeExecutor();
-  let faultObserved = false;
-  const exec = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
-    this: DatabaseSync,
-    sql,
-  ) {
-    if (this.location() === path && sql === 'COMMIT' && this.isTransaction) {
+  return vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+    if (this.location() === path && sql === 'COMMIT') {
       const version = this.prepare('PRAGMA user_version').get()?.user_version;
-      if (version === 2) {
-        faultObserved = true;
-        nativeExec(this, 'INSERT INTO subscription_state (singleton, last_generation) VALUES (1, 0)');
-      }
+      if (version === 1) nativeExec(this, 'INSERT INTO subscriptions (id) VALUES (NULL)');
     }
     nativeExec(this, sql);
   });
+}
+
+test('a confirmed first-migration rollback on a new selection allows ordinary startup retry', () => {
+  const path = selection();
+  const exec = failFirstMigration(path);
   try {
     expect(() => openSubscriptionDatabase(path)).toThrow(
       expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }),
@@ -158,17 +161,88 @@ test('a native constraint failure during migration rolls back both the schema an
   } finally {
     exec.mockRestore();
   }
-  expect(faultObserved).toBe(true);
-  expect(storedVersion(path)).toBe(1);
-  const copy = `${path}.pre-v2.sqlite`;
-  expect(storedVersion(copy)).toBe(1);
-  using prior = new DatabaseSync(copy, { readOnly: true });
-  using unchanged = new DatabaseSync(path, { readOnly: true });
-  expect(unchanged.prepare("SELECT name FROM sqlite_schema WHERE name = 'subscription_state'").get()).toBe(
-    undefined,
-  );
-  expect(storedSubscriptions(unchanged)).toEqual(storedSubscriptions(prior));
+  expect(readdirSync(dirname(path))).toEqual([]);
+  const recovered = openSubscriptionDatabase(path);
+  try {
+    expect(recovered.isReady()).toBe(true);
+  } finally {
+    recovered.close();
+  }
+  expect(readdirSync(dirname(path))).toEqual([basename(path)]);
+  expect(storedVersion(path)).toBe(2);
 });
+
+test('failed initialization does not remove a replacement at the selected path', () => {
+  const path = selection();
+  const renamed = join(dirname(path), 'original.sqlite');
+  const marker = 'synthetic replacement';
+  const exec = failFirstMigration(path);
+  const nativeClose: unknown = Reflect.get(DatabaseSync.prototype, 'close');
+  if (typeof nativeClose !== 'function') throw new TypeError('Expected native SQLite close');
+  const close = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementation(function (this: DatabaseSync) {
+    const location = this.location();
+    Reflect.apply(nativeClose, this, []);
+    if (location === path) {
+      renameSync(path, renamed);
+      writeFileSync(path, marker, { mode: 0o600 });
+    }
+  });
+  try {
+    expect(() => openSubscriptionDatabase(path)).toThrow(
+      expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }),
+    );
+  } finally {
+    close.mockRestore();
+    exec.mockRestore();
+  }
+  expect(readFileSync(path, 'utf8')).toBe(marker);
+  expect(storedVersion(renamed)).toBe(0);
+});
+
+test.each([true, false])(
+  'a native constraint failure in migration 2 preserves committed version 1 (existing: %s)',
+  (existing) => {
+    const path = selection();
+    if (existing) {
+      using prior = fixture(path);
+      prior.exec(versionOne);
+      prior.prepare(insertSubscription).run('fixture-subscription', 7);
+    }
+    const nativeExec = nativeExecutor();
+    let faultObserved = false;
+    const exec = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+      this: DatabaseSync,
+      sql,
+    ) {
+      if (this.location() === path && sql === 'COMMIT' && this.isTransaction) {
+        const version = this.prepare('PRAGMA user_version').get()?.user_version;
+        if (version === 2) {
+          faultObserved = true;
+          nativeExec(this, 'INSERT INTO subscription_state (singleton, last_generation) VALUES (1, 0)');
+        }
+      }
+      nativeExec(this, sql);
+    });
+    try {
+      expect(() => openSubscriptionDatabase(path)).toThrow(
+        expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }),
+      );
+    } finally {
+      exec.mockRestore();
+    }
+    expect(faultObserved).toBe(true);
+    expect(storedVersion(path)).toBe(1);
+    const copy = `${path}.pre-v2.sqlite`;
+    expect(readdirSync(dirname(path)).includes(basename(copy))).toBe(existing);
+    using prior = existing ? new DatabaseSync(copy, { readOnly: true }) : undefined;
+    using unchanged = new DatabaseSync(path, { readOnly: true });
+    expect(unchanged.prepare("SELECT name FROM sqlite_schema WHERE name = 'subscription_state'").get()).toBe(
+      undefined,
+    );
+    expect(prior?.prepare('PRAGMA user_version').get()?.user_version).toBe(existing ? 1 : undefined);
+    expect(storedSubscriptions(unchanged)).toEqual(prior ? storedSubscriptions(prior) : []);
+  },
+);
 
 function loseCommitConfirmation(path: string, version?: number) {
   const nativeExec = nativeExecutor();
@@ -193,6 +267,28 @@ function loseCommitConfirmation(path: string, version?: number) {
   });
   return { restore: () => exec.mockRestore(), count: () => lost };
 }
+
+test('unknown first-migration confirmation preserves a newly committed supported store', () => {
+  const path = selection();
+  const fault = loseCommitConfirmation(path, 1);
+  try {
+    expect(() => openSubscriptionDatabase(path)).toThrow(
+      expect.objectContaining({ code: 'storage_write_failed', outcome: 'unknown' }),
+    );
+  } finally {
+    fault.restore();
+  }
+  expect(fault.count()).toBe(1);
+  expect(storedVersion(path)).toBe(1);
+  const recovered = openSubscriptionDatabase(path);
+  try {
+    expect(recovered.isReady()).toBe(true);
+  } finally {
+    recovered.close();
+  }
+  expect(storedVersion(path)).toBe(2);
+  expect(storedVersion(`${path}.pre-v2.sqlite`)).toBe(1);
+});
 
 test('an unconfirmed native write fences retries until exclusive reopen and authoritative reread', () => {
   const path = selection();
@@ -295,6 +391,36 @@ test('a blocked backup destination refuses the command before changing the old s
   expect(storedSubscriptions(native)).toMatchObject([{ id: 'fixture-subscription', generation: 7 }]);
 });
 
+test('a failed backup preserves both the sync failure and the descriptor-close failure', () => {
+  const path = selection();
+  {
+    using prior = fixture(path);
+    prior.exec(versionOne);
+  }
+  const before = snapshot(path);
+  const syncFailure = new Error('Synthetic backup synchronization failure');
+  const closeFailure = new Error('Synthetic backup descriptor close failure');
+  const nativeClose = vi.mocked(closeSync).getMockImplementation();
+  if (!nativeClose) throw new TypeError('Expected native descriptor close');
+  vi.mocked(fsyncSync).mockImplementationOnce(() => {
+    vi.mocked(closeSync).mockImplementationOnce((fd) => {
+      nativeClose(fd);
+      throw closeFailure;
+    });
+    throw syncFailure;
+  });
+  try {
+    expect(() => openSubscriptionDatabase(path)).toThrow(
+      expect.objectContaining({ code: 'cleanup_failed', errors: [syncFailure, closeFailure] }),
+    );
+  } finally {
+    vi.mocked(fsyncSync).mockReset();
+    vi.mocked(closeSync).mockReset();
+  }
+  expectUntouched(path, before);
+  expect(storedVersion(path)).toBe(1);
+});
+
 function snapshot(path: string) {
   const directory = dirname(path);
   return readdirSync(directory)
@@ -322,7 +448,7 @@ test.each(['-wal', '-journal'])('a foreign %s file is not ignored beside a suppo
 
 test('an unsupported version visible only in committed WAL is refused without checkpoint or file changes', async () => {
   const path = selection();
-  walFixture(path, 'PRAGMA user_version = 91');
+  walFixture(path, { extraSql: 'PRAGMA user_version = 91', includeShm: true });
   const before = snapshot(path);
   expect(before.map(([name]) => name)).toEqual([
     basename(path),
@@ -331,6 +457,43 @@ test('an unsupported version visible only in committed WAL is refused without ch
   ]);
   await observeRefusal(path, 'storage_unusable');
   expectUntouched(path, before);
+});
+
+test('a damaged final WAL frame does not authorize startup from an earlier valid commit', async () => {
+  const path = selection();
+  walFixture(path, { extraSql: 'UPDATE subscriptions SET expires_at = 61', includeShm: true });
+  const walPath = `${path}-wal`;
+  const wal = readFileSync(walPath);
+  const lastByte = wal.readUInt8(wal.length - 1);
+  wal.writeUInt8(lastByte ^ 1, wal.length - 1);
+  writeFileSync(walPath, wal);
+
+  const before = snapshot(path);
+  await observeRefusal(path, 'storage_unusable');
+  expect(readFileSync(walPath).equals(wal)).toBe(true);
+  expectUntouched(path, before);
+});
+
+test('a valid WAL does not authorize removing an unrelated SHM file', () => {
+  const path = selection();
+  walFixture(path);
+  writeFileSync(`${path}-shm`, 'synthetic unrelated file', { mode: 0o600 });
+  const before = snapshot(path);
+  expect(() => openSubscriptionDatabase(path)).toThrow('storage_unusable');
+  expectUntouched(path, before);
+});
+
+test('a live native owner retains its WAL and ordinary SHM when a second owner is refused', () => {
+  const path = selection();
+  using native = fixture(path);
+  native.exec(`${versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
+  native.prepare(insertSubscription).run('fixture-subscription', 7);
+  native.exec('BEGIN IMMEDIATE');
+  const before = snapshot(path);
+  expect(() => openSubscriptionDatabase(path)).toThrow('storage_busy');
+  expectUntouched(path, before);
+  native.exec('ROLLBACK');
+  expect(storedSubscriptions(native)).toMatchObject([{ id: 'fixture-subscription', generation: 7 }]);
 });
 
 test.each([

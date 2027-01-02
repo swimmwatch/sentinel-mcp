@@ -2,10 +2,12 @@ import {
   type BigIntStats,
   closeSync,
   copyFileSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdtempDisposableSync,
   openSync,
+  readSync,
   realpathSync,
   type Stats,
   unlinkSync,
@@ -27,8 +29,20 @@ const sqliteLocked = 6;
 const sqliteReadOnly = 8;
 const sqliteIoError = 10;
 const sqlitePrimaryResultMask = 0xff;
+const walHeaderBytes = 32n;
+const walFrameHeaderBytes = 24n;
+const walIndexHeaderBytes = 48;
+const walIndexChangeOffset = 8;
+const walIndexStateOffset = 12;
+const walIndexChecksumOffset = 40;
 const transactionActions = new Set([constants.SQLITE_TRANSACTION, constants.SQLITE_SAVEPOINT]);
 type OpenMode = 'startup' | 'existing';
+interface FreshFile {
+  readonly path: string;
+  readonly version: 0;
+  readonly created: BigIntStats;
+}
+type PreparedFile = FreshFile | { path: string; version: 1 | 2; shm: BigIntStats | undefined };
 
 function isPrivate(info: Stats | BigIntStats, uid: number | undefined): boolean {
   // Node does not expose Windows ACLs; there the operator must provision the private directory.
@@ -44,6 +58,25 @@ function privateFile(path: string, uid: number | undefined): BigIntStats | undef
   if (!regular || !owned || info.nlink !== 1n) throw new StorageError('storage_unusable');
 
   return info;
+}
+
+function withDescriptor<T>(fd: number, use: (fd: number) => T): T {
+  let result: T;
+  try {
+    result = use(fd);
+  } catch (error) {
+    try {
+      closeSync(fd);
+    } catch (cleanup) {
+      throw new CleanupError([error, cleanup]);
+    }
+
+    throw error;
+  }
+
+  closeSync(fd);
+
+  return result;
 }
 
 function requireProtectedAncestors(directory: string, uid: number): void {
@@ -98,8 +131,8 @@ function sqlitePrimaryCode(error: unknown): number | undefined {
   return undefined;
 }
 
-function openError(error: unknown): StorageError {
-  if (error instanceof StorageError) return error;
+function openError(error: unknown): StorageError | CleanupError {
+  if (error instanceof StorageError || error instanceof CleanupError) return error;
 
   const result = sqlitePrimaryCode(error);
   if (result === sqliteBusy || result === sqliteLocked) return new StorageError('storage_busy', error);
@@ -121,29 +154,71 @@ function verifySchema(database: DatabaseSync): 1 | 2 {
   return version;
 }
 
-function verifyDetached(path: string, wal: BigIntStats | undefined): 1 | 2 {
+function verifyWalExtent(probe: DatabaseSync, size: bigint): void {
+  const journal = probe.prepare('PRAGMA main.journal_mode').get();
+  if (journal?.journal_mode !== 'wal') throw new StorageError('storage_unusable');
+
+  if (size === 0n) return;
+
+  const pageSize = probe.prepare('PRAGMA main.page_size').get()?.page_size;
+  const report = probe.prepare('PRAGMA main.wal_checkpoint(PASSIVE)').get();
+  const committedFrames = report?.log;
+  const checkpointedFrames = report?.checkpointed;
+  if (typeof pageSize !== 'number' || typeof committedFrames !== 'number' || committedFrames < 1) {
+    throw new StorageError('storage_unusable');
+  }
+
+  // SQLite accepts a valid committed prefix and can ignore a damaged or uncommitted suffix.
+  // Only accept a nonempty WAL whose entire file is accounted for by native recovery.
+  const committedBytes = walHeaderBytes + BigInt(committedFrames) * (walFrameHeaderBytes + BigInt(pageSize));
+  if (report?.busy !== 0 || checkpointedFrames !== committedFrames || committedBytes !== size) {
+    throw new StorageError('storage_unusable');
+  }
+}
+
+function readIndexHeader(path: string): Buffer {
+  const headers = Buffer.alloc(walIndexHeaderBytes * 2);
+
+  return withDescriptor(openSync(`${path}-shm`, 'r'), (fd) => {
+    const bytes = readSync(fd, headers, 0, headers.length, 0);
+    const first = headers.subarray(0, walIndexHeaderBytes);
+    const second = headers.subarray(walIndexHeaderBytes);
+    if (bytes !== headers.length || !first.equals(second)) throw new StorageError('storage_unusable');
+
+    return first;
+  });
+}
+
+function verifyWalIndex(path: string, snapshot: string): void {
+  const attached = readIndexHeader(path);
+  const rebuilt = readIndexHeader(snapshot);
+  // Compare SQLite's native-version and committed-WAL fields. A rebuilt index can have a
+  // different local change counter and thus different header checksums. Neither index is authority.
+  const version = attached.subarray(0, walIndexChangeOffset);
+  const walState = attached.subarray(walIndexStateOffset, walIndexChecksumOffset);
+  const rightVersion = version.equals(rebuilt.subarray(0, walIndexChangeOffset));
+  const rightWal = walState.equals(rebuilt.subarray(walIndexStateOffset, walIndexChecksumOffset));
+  if (!rightVersion || !rightWal) throw new StorageError('storage_unusable');
+}
+
+function verifyDetached(path: string, { wal, shm }: ReturnType<typeof inventory>): 1 | 2 {
   using directory = mkdtempDisposableSync(join(dirname(path), '.sentinel-inspect-'));
   const snapshot = join(directory.path, 'database.sqlite');
   copyFileSync(path, snapshot);
   if (wal) copyFileSync(`${path}-wal`, `${snapshot}-wal`);
 
   using probe = new DatabaseSync(snapshot, { timeout: 0 });
-  setExclusiveMode(probe);
+  // In the private copy only, allow SQLite to reconstruct its own ordinary SHM for comparison.
+  probe.exec('PRAGMA trusted_schema = OFF');
   const version = verifySchema(probe);
-  if (wal) {
-    const journal = probe.prepare('PRAGMA main.journal_mode').get();
-    if (journal?.journal_mode !== 'wal') throw new StorageError('storage_unusable');
+  if (wal) verifyWalExtent(probe, wal.size);
 
-    if (wal.size > 0n) {
-      const report = probe.prepare('PRAGMA main.wal_checkpoint(PASSIVE)').get();
-      if (typeof report?.log !== 'number' || report.log < 1) throw new StorageError('storage_unusable');
-    }
-  }
+  if (shm) verifyWalIndex(path, snapshot);
 
   return version;
 }
 
-function preflight(path: string, wal: BigIntStats | undefined): 1 | 2 {
+function preflight(path: string, files: ReturnType<typeof inventory>): 1 | 2 {
   let version: 1 | 2;
   try {
     using probe = new DatabaseSync(path, { readOnly: true, timeout: 0 });
@@ -156,27 +231,31 @@ function preflight(path: string, wal: BigIntStats | undefined): 1 | 2 {
     // Never open the source read-write merely to discover its format: close can checkpoint it.
     if (result !== sqliteIoError && result !== sqliteReadOnly) throw error;
 
-    return verifyDetached(path, wal);
+    return verifyDetached(path, files);
   }
 
-  return wal ? verifyDetached(path, wal) : version;
+  return files.wal ? verifyDetached(path, files) : version;
+}
+
+function sameIdentity(previous: BigIntStats, current: BigIntStats | undefined): current is BigIntStats {
+  return current?.dev === previous.dev && current.ino === previous.ino;
 }
 
 function sameFile(previous: BigIntStats | undefined, current: BigIntStats | undefined): boolean {
   if (!previous || !current) return previous === current;
 
   return (
-    previous.dev === current.dev &&
-    previous.ino === current.ino &&
+    sameIdentity(previous, current) &&
     previous.size === current.size &&
     previous.mtimeNs === current.mtimeNs &&
     previous.ctimeNs === current.ctimeNs
   );
 }
 
-function createFile(path: string): void {
+function createFile(path: string): BigIntStats {
+  let fd: number;
   try {
-    closeSync(openSync(path, 'wx', privateFileMode));
+    fd = openSync(path, 'wx', privateFileMode);
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
       throw new StorageError('storage_busy', error);
@@ -184,39 +263,34 @@ function createFile(path: string): void {
 
     throw error;
   }
+
+  return withDescriptor(fd, (handle) => fstatSync(handle, { bigint: true }));
 }
 
-function prepareFile(selection: string, mode: OpenMode) {
+function prepareFile(selection: string, mode: OpenMode): PreparedFile {
   const uid = process.getuid?.();
   const path = privatePath(selection, uid);
   const before = inventory(path, uid);
   if (!before.main) {
     if (mode === 'existing') throw new StorageError('storage_unusable');
 
-    createFile(path);
-
-    return { path, version: 0 } as const;
+    return { path, version: 0, created: createFile(path) };
   }
 
   if (before.main.size === 0n) throw new StorageError('storage_unusable');
 
-  const version = preflight(path, before.wal);
+  const version = preflight(path, before);
   const after = inventory(path, uid);
   const unchanged = sameFile(before.main, after.main) && sameFile(before.wal, after.wal);
   if (!unchanged || !sameFile(before.shm, after.shm)) throw new StorageError('storage_unusable');
 
   if (mode === 'existing' && version !== currentVersion) throw new StorageError('storage_unusable');
 
-  return { path, version };
+  return { path, version, shm: before.shm };
 }
 
 function syncPath(path: string, access: 'r' | 'r+'): void {
-  const fd = openSync(path, access);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  withDescriptor(openSync(path, access), (fd) => fsyncSync(fd));
 }
 
 function copyBeforeMigration(database: DatabaseSync, path: string, version: number): void {
@@ -275,6 +349,25 @@ function transact<T>(database: DatabaseSync, operation: () => T): T {
   }
 }
 
+function verifiedEmptyArtifact(
+  database: DatabaseSync,
+  { path, created }: FreshFile,
+): BigIntStats | undefined {
+  const actual = privateFile(path, process.getuid?.());
+  if (!sameIdentity(created, actual) || !isUnstampedEmpty(database)) return undefined;
+
+  return actual;
+}
+
+function discardClosedArtifact(path: string, before: BigIntStats): void {
+  // Other Sentinel opens refuse an existing v0 file. After SQLite has retired its side files,
+  // remove only the unchanged file that this startup created and verified under its native lock.
+  const after = inventory(path, process.getuid?.());
+  if (after.wal || after.shm || !sameFile(before, after.main)) return;
+
+  unlinkSync(path);
+}
+
 function migrate(database: DatabaseSync, version: number): void {
   for (const migration of migrations) {
     if (migration.version <= version) continue;
@@ -287,17 +380,55 @@ function migrate(database: DatabaseSync, version: number): void {
   }
 }
 
-function verifyUnderLock(database: DatabaseSync, version: number): void {
-  if (version !== 0) {
-    if (verifySchema(database) !== version) throw new StorageError('storage_unusable');
+function isUnstampedEmpty(database: DatabaseSync): boolean {
+  const identity = database.prepare('PRAGMA main.application_id').get()?.application_id;
+  const stamp = database.prepare('PRAGMA main.user_version').get()?.user_version;
+  const object = database.prepare('SELECT name FROM main.sqlite_schema LIMIT 1').get();
+
+  return identity === 0 && stamp === 0 && !object;
+}
+
+function verifyUnderLock(database: DatabaseSync, prepared: PreparedFile): void {
+  if (prepared.version !== 0) {
+    if (verifySchema(database) !== prepared.version) throw new StorageError('storage_unusable');
 
     return;
   }
 
-  const identity = database.prepare('PRAGMA main.application_id').get()?.application_id;
-  const stamp = database.prepare('PRAGMA main.user_version').get()?.user_version;
-  const object = database.prepare('SELECT name FROM main.sqlite_schema LIMIT 1').get();
-  if (identity !== 0 || stamp !== 0 || object) throw new StorageError('storage_unusable');
+  const actual = privateFile(prepared.path, process.getuid?.());
+  if (!sameIdentity(prepared.created, actual) || !isUnstampedEmpty(database)) {
+    throw new StorageError('storage_unusable');
+  }
+}
+
+function retireRedundantIndex(path: string, expected: BigIntStats): void {
+  const index = `${path}-shm`;
+  const current = privateFile(index, process.getuid?.());
+  if (!sameFile(expected, current)) throw new StorageError('storage_unusable');
+
+  // This exclusive-mode connection uses a private WAL index. No other owner can be using this one.
+  unlinkSync(index);
+}
+
+function failOpen(database: DatabaseSync | undefined, failure: Error, fresh?: FreshFile): never {
+  const failures: unknown[] = [failure];
+  let discard: BigIntStats | undefined;
+  try {
+    if (database && fresh) discard = verifiedEmptyArtifact(database, fresh);
+  } catch (verification) {
+    failures.push(verification);
+  }
+
+  try {
+    database?.close();
+    if (fresh && discard) discardClosedArtifact(fresh.path, discard);
+  } catch (cleanup) {
+    failures.push(cleanup);
+  }
+
+  if (failures.length > 1) throw new CleanupError(failures);
+
+  throw failure;
 }
 
 function openExclusive(
@@ -306,31 +437,36 @@ function openExclusive(
   authorize: (action: number) => number,
 ): DatabaseSync {
   let database: DatabaseSync | undefined;
+  let verifiedFresh: FreshFile | undefined;
+  let attemptedSchema = false;
   try {
-    const { path, version } = prepareFile(selection, mode);
+    const prepared = prepareFile(selection, mode);
+    const { path, version } = prepared;
     database = new DatabaseSync(path, { timeout: 0 });
     setExclusiveMode(database);
     // The preflight proves format, not a lock. Read again under native exclusive ownership.
     database.exec('PRAGMA synchronous = FULL; BEGIN EXCLUSIVE');
-    verifyUnderLock(database, version);
+    verifyUnderLock(database, prepared);
     database.exec('COMMIT');
+    if (prepared.version === 0) verifiedFresh = prepared;
+
+    if (prepared.version !== 0 && prepared.shm) retireRedundantIndex(path, prepared.shm);
+
     if (version !== 0 && version < currentVersion) copyBeforeMigration(database, path, version);
 
     const journal = database.prepare('PRAGMA journal_mode = WAL').get();
     if (journal?.journal_mode !== 'wal') throw new StorageError('storage_unusable');
 
+    attemptedSchema = true;
     migrate(database, version);
+    verifiedFresh = undefined;
     database.setAuthorizer(authorize);
 
     return database;
   } catch (error) {
     const failure = openError(error);
-    try {
-      database?.close();
-    } catch (cleanup) {
-      throw new CleanupError([failure, cleanup]);
-    }
-    throw failure;
+    const rolledBack = error instanceof StorageWriteError && error.outcome === 'not_committed';
+    failOpen(database, failure, !attemptedSchema || rolledBack ? verifiedFresh : undefined);
   }
 }
 
