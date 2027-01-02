@@ -493,6 +493,18 @@ function expectUntouched(path: string, before: ReturnType<typeof snapshot>): voi
   expect(after.every(([, data], index) => data.equals(before[index]?.[1] ?? Buffer.alloc(0)))).toBe(true);
 }
 
+function liveFiles(path: string) {
+  const directory = dirname(path);
+  const names = readdirSync(directory).sort();
+  // Windows can deny byte reads of live SQLite files even to the process holding the owner connection.
+  const contents = process.platform === 'win32' ? undefined : snapshot(path);
+  const identity = names.map((name) => {
+    const { dev, ino, size, mtimeMs } = statSync(join(directory, name));
+    return { name, dev, ino, size, mtimeMs };
+  });
+  return { names, identity, contents };
+}
+
 test.each(['-wal', '-journal'])('a foreign %s file is not ignored beside a supported main file', (suffix) => {
   const path = selection();
   {
@@ -576,9 +588,10 @@ test('a live native owner retains its WAL and ordinary SHM when a second owner i
   native.exec(`${versionOne} PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;`);
   native.prepare(insertSubscription).run('fixture-subscription', 7);
   native.exec('BEGIN IMMEDIATE');
-  const before = snapshot(path);
+  const before = liveFiles(path);
+  expect(before.names).toEqual([basename(path), `${basename(path)}-shm`, `${basename(path)}-wal`]);
   expect(() => openSubscriptionDatabase(path)).toThrow('storage_busy');
-  expectUntouched(path, before);
+  expect(liveFiles(path)).toEqual(before);
   native.exec('ROLLBACK');
   expect(storedSubscriptions(native)).toMatchObject([{ id: 'fixture-subscription', generation: 7 }]);
 });
