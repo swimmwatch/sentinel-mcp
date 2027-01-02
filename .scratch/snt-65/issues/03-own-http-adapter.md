@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-**Inputs:** [Spec typed ownership and directed seam](../spec.md#L44-L66), [Prepare configuration and HTTP map](../prepare.md#L17-L22), [base settings](../../../src/configuration.ts#L16-L42) and [HTTP reader](../../../src/configuration.ts#L125-L162), [base HTTP lifetime](../../../src/http.ts#L39-L70) and [readiness](../../../src/http.ts#L95-L129), [base admission](../../../src/http-boundary.ts#L28-L85), [base dispatcher](../../../src/http-mcp.ts#L145-L249), and [existing SNT-10 observations](../../../docs/engineering/test-traceability.md#L24-L38). Matrix: A02, A09, A15, T07 and T17 (current HTTP only); AC1 ownership and AC2 behavior.
+**Inputs:** [Spec typed ownership and directed seam](../spec.md#L44-L66), [Prepare configuration and HTTP map](../prepare.md#L17-L22), [base settings](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/configuration.ts#L16-L42) and [HTTP reader](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/configuration.ts#L125-L162), [base HTTP lifetime](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http.ts#L39-L70) and [readiness](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http.ts#L95-L129), [base admission](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http-boundary.ts#L28-L85), [base dispatcher](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http-mcp.ts#L145-L249), and [existing SNT-10 observations](../../../docs/engineering/test-traceability.md#L24-L38). Matrix: A02, A09, A15, T07 and T17 (current HTTP only); AC1 ownership and AC2 behavior.
 
 **Exact write set (ticket branch):**
 
@@ -21,3 +21,14 @@
 - [ ] Mode-specific settings and fixed failure categories behave as before, and the same HTTP lifetime predicate feeds admission and health. Dispatcher/health/MCP acquisition and reverse release order, not-ready during drain, partial-start rollback and bounded failure remain observable.
 - [ ] Existing cases still cover token-free metadata, owner authorization and refusal before body consumption, stateless discovery, size/capacity, cancellation and safe error/log redaction, with no wire, policy or SDK order change.
 - [ ] The deferred SQLite-dependent readiness and typed storage failure mapping remain SNT-13 work; there is no persistence, new authentication path or callback behavior here.
+
+## Rule-to-test self-check
+
+| Rule | Code and evidence |
+| --- | --- |
+| AC1 / A02: HTTP settings and dispatch contracts have actual owners; bootstrap passes validated settings and cannot see request/SDK details. | The HTTP settings declaration lives with the adapter; startup configuration remains the reader's job. The dispatch declaration belongs to admission and its reverse dependency is erased at compile time. The bootstrap binds only the selected entry. Staged body comparisons and compilation verified the relocation. |
+| A09 / A15: preserve CLI denial, current owner-only admission order, stateless mode and redacted errors. | Configuration and current HTTP health/MCP/metadata suites observe the same safe failures, pre-body admission, validated identity and current stateless protocol. The moved execution bodies are unchanged. |
+| T07 / AC2: one readiness predicate, existing startup and reverse release; keep capacity, cancellation and scoped lifetimes. | Existing health, capacity, lifecycle and MCP integration fixtures exercise readiness, limits, failed or pending bind, drain, disconnect and reuse of owned ports. No waiter, release policy or response was added or changed. |
+| T17: storage-dependent behavior remains with SNT-13; no current SQLite, callback or authentication change. | Exact scope: four moves, one HTTP settings type, and import-only caller edits. Neither HTTP integration nor distribution fixtures changed. Full product coverage of the integrated group remains separate. |
+
+Focused receipt at `0d44d0789c6fc11e3b76b0ed21c9a39d51172890`: baseline and post-move suites each passed 68/68 across six files; locked offline install, typecheck, scoped ESLint/format, compile and type-erasure inspection, exact path check, whitespace and Conventional Commit checks all exited 0. Existing synthetic fixture teardown confirmed release of owned listeners. No additional listeners, probes or credentialed operations were used.
