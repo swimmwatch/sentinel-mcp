@@ -1,6 +1,7 @@
 import { StorageError, StorageWriteError } from '#src/storage/failure';
 import type { openSubscriptionDatabase } from '#src/storage/subscription-database';
 import { currentVersion, supportedVersion } from '#src/storage/subscription-migrations';
+import { recordInteger, subscriptionColumns, subscriptionFrom } from '#src/storage/subscription-record';
 import type {
   CleanedCancellation,
   CleanedSave,
@@ -11,59 +12,14 @@ import type {
 
 type Database = ReturnType<typeof openSubscriptionDatabase>;
 type Access = Parameters<Parameters<Database['write']>[0]>[0];
-type Row = Readonly<Record<string, unknown>>;
-const columns = `id, principal, name, arguments_json, url, secret, previous_secret,
-  previous_secret_expires_at, expires_at, created_at, generation`;
 
 function unusable(): never {
   throw new StorageError('storage_unusable');
 }
 
-function text(value: unknown): string {
-  return typeof value === 'string' && value !== '' ? value : unusable();
-}
-
-function integer(value: unknown, min = 0): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) return unusable();
-
-  return value;
-}
-
-function argumentsFrom(value: unknown): Readonly<Record<string, never>> {
-  const args: unknown = JSON.parse(text(value));
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return unusable();
-
-  return Object.keys(args).length === 0 ? {} : unusable();
-}
-
-function subscriptionFrom(row: Row): Subscription {
-  const previous =
-    row.previous_secret === null
-      ? {}
-      : {
-          previousSecret: {
-            secret: text(row.previous_secret),
-            expiresAt: integer(row.previous_secret_expires_at),
-          },
-        };
-
-  return {
-    id: text(row.id),
-    principal: text(row.principal),
-    name: text(row.name),
-    arguments: argumentsFrom(row.arguments_json),
-    url: text(row.url),
-    secret: text(row.secret),
-    ...previous,
-    expiresAt: integer(row.expires_at),
-    createdAt: integer(row.created_at),
-    generation: integer(row.generation, 1),
-  };
-}
-
 function lookup(access: Access, principal: string, id: string): Subscription | undefined {
   const [row] = access.all(
-    `SELECT ${columns} FROM subscriptions WHERE principal = ? AND id = ?`,
+    `SELECT ${subscriptionColumns} FROM subscriptions WHERE principal = ? AND id = ?`,
     principal,
     id,
   );
@@ -79,7 +35,7 @@ function idInUse(access: Access, id: string): boolean {
 
 function list(access: Access, principal: string, name: string): readonly Subscription[] {
   const rows = access.all(
-    `SELECT ${columns} FROM subscriptions
+    `SELECT ${subscriptionColumns} FROM subscriptions
     WHERE principal = ? AND name = ? ORDER BY id`,
     principal,
     name,
@@ -111,10 +67,10 @@ function save(access: Access, value: CleanedSave): number {
 
   const [stamp] = access.all(`UPDATE subscription_state SET last_generation = last_generation + 1
     WHERE singleton = 1 RETURNING last_generation`);
-  const generation = integer(stamp?.last_generation, 1);
+  const generation = recordInteger(stamp?.last_generation, 1);
   const args = JSON.stringify(value.arguments);
   access.run(
-    `INSERT INTO subscriptions (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO subscriptions (${subscriptionColumns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     principal,
     value.name,

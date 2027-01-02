@@ -172,6 +172,7 @@ const roles = new Map<string, Role>([
         'src/storage/failure': 'value',
         'src/storage/subscription-database': 'type',
         'src/storage/subscription-migrations': 'value',
+        'src/storage/subscription-record': 'value',
         'src/subscriptions/service': 'type',
       },
     },
@@ -183,11 +184,12 @@ const roles = new Map<string, Role>([
   [
     'src/storage/subscription-database',
     {
-      rank: 1,
+      rank: 2,
       local: {
         'src/lifecycle/resources': 'value',
         'src/storage/failure': 'value',
         'src/storage/subscription-migrations': 'value',
+        'src/storage/subscription-record': 'value',
       },
       external: {
         'node:fs': 'value',
@@ -206,6 +208,7 @@ const roles = new Map<string, Role>([
   ['src/metadata', { rank: 0, external: { 'node:fs': 'value' } }],
   ['src/storage/failure', { rank: 0 }],
   ['src/storage/subscription-migrations', { rank: 0 }],
+  ['src/storage/subscription-record', { rank: 1, local: { 'src/storage/failure': 'value' } }],
 ]);
 
 function allowsEdge(edge: Edge | undefined, typeOnly: boolean): boolean {

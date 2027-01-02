@@ -354,6 +354,68 @@ test('a late change to persisted generation state is refused inside the dependen
   expect(inspect(path)).toEqual(unrevoked);
 });
 
+test('revocation preserves the cutoff and rows when a persisted subscription has unsupported arguments', async () => {
+  const path = selection();
+  const priorCutoff = cutoff - 10;
+  const marker = 'synthetic-unsupported-revocation-record';
+  seed(path);
+  {
+    using native = new DatabaseSync(path);
+    native.prepare('UPDATE subscription_state SET access_revoked_at_sec = ?').run(priorCutoff);
+    native
+      .prepare(
+        "UPDATE subscriptions SET principal = 'fixture-other-owner', arguments_json = ? WHERE generation = 9",
+      )
+      .run(JSON.stringify({ [marker]: true }));
+  }
+  const before = readFileSync(path);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(cutoff * 1000);
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
+  const result = await revoke(path);
+  expect(result).toMatchObject({ code: 1, protocol: '' });
+  expect(JSON.parse(result.diagnostics)).toMatchObject({
+    reason: 'storage_write_failed',
+    outcome: 'not_committed',
+  });
+  expect([marker, basename(path)].some((value) => result.diagnostics.includes(value))).toBe(false);
+  expect(readFileSync(path).equals(before)).toBe(true);
+  expect(inspect(path)).toEqual({
+    subscriptions: expectedGenerations,
+    state: [{ last_generation: 9, access_revoked_at_sec: priorCutoff }],
+  });
+});
+
+test('revocation refuses a row that becomes incompatible only inside the dependent transaction', async () => {
+  const path = selection();
+  seed(path);
+  const before = readFileSync(path);
+  const nativeExec = nativeExecutor();
+  let changed = false;
+  const spy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
+    nativeExec(this, sql);
+    if (this.location() === path && sql === 'BEGIN IMMEDIATE') {
+      // The schema still accepts this field, but the canonical record decoder does not.
+      nativeExec(this, "UPDATE subscriptions SET url = '' WHERE generation = 9");
+      changed = true;
+    }
+  });
+  try {
+    const result = await revoke(path);
+    expect(result).toMatchObject({ code: 1, protocol: '' });
+    expect(JSON.parse(result.diagnostics)).toMatchObject({
+      reason: 'storage_write_failed',
+      outcome: 'not_committed',
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(changed).toBe(true);
+  expect(readFileSync(path).equals(before)).toBe(true);
+  expect(inspect(path)).toEqual(unrevoked);
+});
+
 test('an unusable clock value cannot remove a previously committed cutoff', () => {
   const path = selection();
   seed(path);

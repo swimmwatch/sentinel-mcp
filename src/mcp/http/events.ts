@@ -1,4 +1,5 @@
 import {
+  BAGGAGE_META_KEY,
   fromJsonSchema,
   INVALID_PARAMS,
   METHOD_NOT_FOUND,
@@ -6,6 +7,8 @@ import {
   type ServerCapabilities,
   type ServerExtension,
   type ServerExtensionContext,
+  TRACEPARENT_META_KEY,
+  TRACESTATE_META_KEY,
 } from '@modelcontextprotocol/server';
 import {
   EVENTS_LIST_METHOD,
@@ -32,7 +35,12 @@ const emptyArguments = { type: 'object', additionalProperties: false, properties
 const text = { type: 'string' } as const;
 const metadata = {
   ...emptyArguments,
-  properties: { progressToken: { anyOf: [text, { type: 'integer' }] } },
+  properties: {
+    progressToken: { anyOf: [text, { type: 'integer' }] },
+    [TRACEPARENT_META_KEY]: text,
+    [TRACESTATE_META_KEY]: text,
+    [BAGGAGE_META_KEY]: text,
+  },
 } as const;
 const subscription = { _meta: metadata, name: text, arguments: emptyArguments } as const;
 const eventParams = {
@@ -42,7 +50,8 @@ const eventParams = {
     required: ['name', 'delivery'],
     properties: {
       ...subscription,
-      ttlMs: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] },
+      cursor: { type: 'null' },
+      ttlMs: { anyOf: [{ type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, { type: 'null' }] },
       delivery: {
         ...emptyArguments,
         properties: { mode: { const: 'webhook' }, url: text, secret: text },

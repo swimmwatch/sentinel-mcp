@@ -308,6 +308,16 @@ test.each([
     'src/storage/subscription-operations.ts',
     "export type * from '#src/subscriptions/service';\nexport type * from '#src/storage/subscription-database';\n",
   ],
+  ...[databaseOwner, 'src/storage/subscription-operations.ts'].map((file): [string, string, string] => [
+    `${file} using the canonical stored record decoder`,
+    file,
+    "export { subscriptionFrom } from '#src/storage/subscription-record';\n",
+  ]),
+  [
+    'the stored record decoder using the private storage error contract',
+    'src/storage/subscription-record.ts',
+    "export { StorageError } from '#src/storage/failure';\n",
+  ],
   [
     'the webhook store adapter using SDK and subscription service types',
     'src/mcp/http/webhook-store.ts',
@@ -479,6 +489,21 @@ test.each([
     'a SQLite import beside the exact database owner',
     'src/storage/subscription-migrations.ts',
     "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'the record decoder accessing the database connection',
+    'src/storage/subscription-record.ts',
+    "export { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the record decoder importing native SQLite',
+    'src/storage/subscription-record.ts',
+    "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'the database importing the concrete subscription operations',
+    databaseOwner,
+    "export { sqliteSubscriptions } from '#src/storage/subscription-operations';\n",
   ],
   [
     'the failure contract importing the database back',

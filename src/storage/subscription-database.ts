@@ -19,6 +19,7 @@ import { isAsyncFunction, isPromise } from 'node:util/types';
 import { CleanupError } from '#src/lifecycle/resources';
 import { StorageError, StorageWriteError } from '#src/storage/failure';
 import { currentVersion, migrations, supportedVersion } from '#src/storage/subscription-migrations';
+import { subscriptionColumns, subscriptionFrom } from '#src/storage/subscription-record';
 
 const privateFileMode = 0o600;
 const otherPermissions = 0o077;
@@ -535,12 +536,17 @@ function readCutoff(rows: readonly Readonly<Record<string, unknown>>[]): number 
   return cutoff;
 }
 
-function revokeSubscriptions(access: WriteAccess, cutoffSeconds: number): void {
+function revokeSubscriptions(database: DatabaseSync, access: WriteAccess, cutoffSeconds: number): void {
   if (!isCutoffSecond(cutoffSeconds)) throw new StorageError('storage_write_failed');
 
   if (supportedVersion(access.all) !== currentVersion) throw new StorageError('storage_unusable');
 
   const previous = readCutoff(access.all(cutoffQuery));
+  // Unlike partition-scoped operations, revocation affects every row. Decode on the owned
+  // transaction before either effect, without retaining any row or exposing a native cursor.
+  for (const row of database.prepare(`SELECT ${subscriptionColumns} FROM main.subscriptions`).iterate()) {
+    subscriptionFrom(row);
+  }
   const cutoff = Math.max(previous ?? cutoffSeconds, cutoffSeconds);
   access.run('UPDATE main.subscription_state SET access_revoked_at_sec = ? WHERE singleton = 1', cutoff);
   access.run('DELETE FROM main.subscriptions');
@@ -624,7 +630,7 @@ export function openSubscriptionDatabase(selection: string, mode: OpenMode = 'st
       }
     },
     revokeAccess(cutoffSeconds: number): void {
-      write((access) => revokeSubscriptions(access, cutoffSeconds));
+      write((access) => revokeSubscriptions(database, access, cutoffSeconds));
     },
     close: () => {
       if (closed) return;

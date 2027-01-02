@@ -66,6 +66,8 @@ The [offline context check](../../tests/integration/container-build-inputs.test.
 
 The subscription suite also verifies that foreign rows are not decoded as owner data, a stale SDK receipt is refused before a fresh observation, and an observed expiry or rotation end survives restart even after the clock moves back. The store cannot infer a deadline missed while it was offline from a corrected wall clock. The revocation suite separately observes known commit with cleanup failure and preserves a fixed primary storage reason when acquisition and cleanup both fail.
 
+The [native revocation regressions](../../tests/integration/revoke-access.test.ts) refuse both a pre-existing incompatible record and one made incompatible only inside the dependent transaction, with neither a cutoff change nor a removed row. The [packed HTTP regressions](../../tests/e2e/package.test.ts) cover explicit `null` subscribe cursor, safe integer TTL and string trace context restricted to metadata. They also show that signed credentials with missing or unusable issuance are denied before the body reaches any Events operation after revocation.
+
 ## SNT-11 application container
 
 The [specification](../../.scratch/snt-11/spec.md#user-stories) numbers its stories. These rows separate image-process observations, resolved declarations and the repository gates. The current-base receipts cover only their reviewed inputs; earlier receipts remain historical. See the [guide](../stdio-container.md#identify-the-application-image) for the application-only build and exact-image selection steps.

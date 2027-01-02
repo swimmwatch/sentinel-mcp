@@ -27,5 +27,6 @@
 !src/storage/subscription-database.ts
 !src/storage/subscription-migrations.ts
 !src/storage/subscription-operations.ts
+!src/storage/subscription-record.ts
 !src/subscriptions/service.ts
 **/.env*

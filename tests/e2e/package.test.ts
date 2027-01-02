@@ -7,6 +7,7 @@ import { createInterface, type Interface } from 'node:readline';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import type { JWTPayload } from 'jose';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { installPackedPackage } from '@tests/helpers/installed-package.js';
@@ -352,11 +353,12 @@ function eventRequest(
   method: string,
   token: string | undefined,
   params: object = {},
-  options: { readonly delivery?: 'continue'; readonly revision?: string } = {},
+  options: { readonly delivery?: 'continue'; readonly revision?: string; readonly metadata?: object } = {},
 ) {
   const metadata = {
     ...discoverRequest.params._meta,
     ...(options.revision !== undefined && { 'io.modelcontextprotocol/protocolVersion': options.revision }),
+    ...options.metadata,
   };
   const request = { ...discoverRequest, method, id: 1, params: { _meta: metadata, ...params } };
 
@@ -383,7 +385,7 @@ test('packaged HTTP distinguishes malformed Events input from a closed callback 
     { params: { ...subscribeParams, arguments: [] }, label: 'array arguments' },
     { params: { ...subscribeParams, arguments: { watcherId: extra } }, label: 'filter arguments' },
     { params: { ...subscribeParams, arguments: { ['__proto__']: {} } }, label: 'unknown prototype key' },
-    { params: { ...subscribeParams, cursor: null }, label: 'replay cursor' },
+    { params: { ...subscribeParams, cursor: 'synthetic-replay-cursor' }, label: 'replay cursor' },
     { params: { ...subscribeParams, maxAgeMs: 0 }, label: 'replay age' },
     { params: { ...subscribeParams, ttlMs: false }, label: 'boolean TTL' },
     { params: { ...subscribeParams, inputResponses: {} }, label: 'unneeded request state' },
@@ -440,6 +442,58 @@ test('packaged HTTP distinguishes malformed Events input from a closed callback 
   ).toBe(false);
 });
 
+test('packaged Events accepts explicit no-replay and string transport metadata without widening the DTO', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stderr, finish } = await startHttp(env, ports);
+  const token = await sign();
+  const marker = 'synthetic-trace-detail';
+  const metadata = {
+    traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-00`,
+    tracestate: `fixture=${marker}`,
+    baggage: `fixture=${marker}`,
+  };
+  const cases = [
+    { label: 'null cursor', params: { ...subscribeParams, cursor: null }, code: -32024 },
+    {
+      label: 'largest safe TTL',
+      params: { ...subscribeParams, ttlMs: Number.MAX_SAFE_INTEGER },
+      code: -32024,
+    },
+    { label: 'unsafe TTL', params: { ...subscribeParams, ttlMs: Number.MAX_SAFE_INTEGER + 1 }, code: -32602 },
+    { label: 'string trace metadata', params: subscribeParams, metadata, code: -32024 },
+    { label: 'non-string traceparent', params: subscribeParams, metadata: { traceparent: 1 }, code: -32602 },
+    { label: 'non-string tracestate', params: subscribeParams, metadata: { tracestate: {} }, code: -32602 },
+    { label: 'non-string baggage', params: subscribeParams, metadata: { baggage: null }, code: -32602 },
+    {
+      label: 'trace key as an operation field',
+      params: { ...subscribeParams, baggage: marker },
+      code: -32602,
+    },
+    { label: 'unknown metadata', params: subscribeParams, metadata: { unknown: marker }, code: -32602 },
+  ];
+  for (const { label, params, metadata: trace, code } of cases) {
+    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params, {
+      ...(trace !== undefined && { metadata: trace }),
+    });
+    expect.soft({ label, response: readJsonRpc(response.body) }).toEqual({
+      label,
+      response: { jsonrpc: '2.0', id: 1, error: { code, message: 'MCP request rejected' } },
+    });
+  }
+  const listed = await eventRequest(ports.mcp, 'events/list', token, {}, { metadata });
+  expect.soft(readJsonRpc(listed.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
+  expect(listed.body.includes(marker)).toBe(false);
+  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams, { metadata });
+  expect(readJsonRpc(ended.body)).toEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    error: { code: -32024, message: 'MCP request rejected' },
+  });
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+  expect((await stderr).includes(marker)).toBe(false);
+});
+
 test('the offline-installed owner gate denies every Events operation before reading the body', async () => {
   const { env, ports, sign } = await startProvider();
   const { child, finish } = await startHttp(env, ports);
@@ -467,8 +521,11 @@ test.skipIf(process.platform === 'win32')(
     const cutoff = 1_577_836_800;
     const earlier = await sign({ iat: cutoff - 1 });
     const sameSecond = await sign({ iat: cutoff + 0.9 });
+    const missingIssuance = await sign();
+    const invalidIssuance = await sign({ iat: String(cutoff + 1) } as unknown as JWTPayload);
     const before = await startHttp(env, ports);
     expect((await eventRequest(ports.mcp, 'events/list', earlier)).status).toBe(200);
+    expect((await eventRequest(ports.mcp, 'events/list', missingIssuance)).status).toBe(200);
     const metadata = { path: '/.well-known/oauth-protected-resource/mcp' };
     const beforeMetadata = await exchange(ports.mcp, metadata);
     expect(beforeMetadata.status).toBe(200);
@@ -488,7 +545,7 @@ test.skipIf(process.platform === 'win32')(
 
     const after = await startHttp(env, ports);
     for (const { method, params } of eventRequests) {
-      for (const token of [earlier, sameSecond]) {
+      for (const token of [earlier, sameSecond, missingIssuance, invalidIssuance]) {
         const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
         expect(response).toMatchObject({ status: 401, informational: [], body: '' });
       }
