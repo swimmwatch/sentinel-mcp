@@ -138,6 +138,60 @@ function nativeExecutor() {
   };
 }
 
+const closeFailureMarker = 'synthetic native close confirmation';
+const closeCauseMarker = 'synthetic private close cause';
+
+function loseCloseConfirmation(path: string, armed: () => boolean) {
+  const native: unknown = Reflect.get(DatabaseSync.prototype, 'close');
+  if (typeof native !== 'function') throw new TypeError('Expected native SQLite close');
+  let affected = 0;
+  const spy = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementation(function (this: DatabaseSync) {
+    const chosen = this.location() === path;
+    Reflect.apply(native, this, []);
+    if (chosen && armed()) {
+      affected += 1;
+      throw new Error(closeFailureMarker, { cause: new Error(closeCauseMarker) });
+    }
+  });
+  return { restore: () => spy.mockRestore(), count: () => affected };
+}
+
+test('revocation preserves the primary storage refusal when partial-open cleanup also fails', async () => {
+  const path = selection();
+  seed(path);
+  const nativeExec = nativeExecutor();
+  let openedPartially = false;
+  const open = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+    this: DatabaseSync,
+    sql,
+  ) {
+    if (this.location() === path && sql.startsWith('PRAGMA synchronous = FULL')) {
+      openedPartially = true;
+      nativeExec(this, 'BEGIN INVALID_FIXTURE');
+    }
+    nativeExec(this, sql);
+  });
+  const close = loseCloseConfirmation(path, () => openedPartially);
+  try {
+    const { code, protocol, diagnostics } = await revoke(path);
+    expect([code, protocol]).toEqual([1, '']);
+    const diagnostic: unknown = JSON.parse(diagnostics);
+    expect(diagnostic).toMatchObject({
+      event: 'cli.failed',
+      reason: 'storage_unusable',
+      cleanup_failed: true,
+    });
+    expect(diagnostic).not.toHaveProperty('outcome');
+    const markers = [basename(path), 'INVALID_FIXTURE', closeFailureMarker, closeCauseMarker];
+    expect(markers.some((marker) => diagnostics.includes(marker))).toBe(false);
+    expect(close.count()).toBe(1);
+  } finally {
+    close.restore();
+    open.mockRestore();
+  }
+  expect(inspect(path)).toEqual(unrevoked);
+});
+
 function interceptRevocationCommit(path: string, fault: 'constraint' | 'lost-confirmation' | (() => void)) {
   const nativeExec = nativeExecutor();
   let affectedCommits = 0;
@@ -163,39 +217,79 @@ function interceptRevocationCommit(path: string, fault: 'constraint' | 'lost-con
   return { restore: () => spy.mockRestore(), count: () => affectedCommits };
 }
 
-test.each([
-  ['constraint', 'not_committed'],
-  ['lost-confirmation', 'unknown'],
-] as const)('reports an actual %s without acknowledging or repeating revocation', async (kind, outcome) => {
+test('revocation reports confirmed commit and cleanup failure when close confirmation is lost afterward', async () => {
   const path = selection();
-  const other = selection();
   seed(path);
-  seed(other);
   const clock = vi.spyOn(Date, 'now').mockReturnValue(cutoff * 1000);
-  const fault = interceptRevocationCommit(path, kind);
-  onTestFinished(() => {
-    fault.restore();
+  let confirmed = false;
+  const commit = interceptRevocationCommit(path, () => {
+    confirmed = true;
+  });
+  const close = loseCloseConfirmation(path, () => confirmed);
+  try {
+    const { code, protocol, diagnostics } = await revoke(path);
+    expect([code, protocol]).toEqual([1, '']);
+    const diagnostic: unknown = JSON.parse(diagnostics);
+    expect(diagnostic).toMatchObject({ event: 'cli.failed', reason: 'cleanup_failed', outcome: 'committed' });
+    const markers = [basename(path), 'synthetic-revocation-secret', closeFailureMarker, closeCauseMarker];
+    expect(markers.some((marker) => diagnostics.includes(marker))).toBe(false);
+    expect(commit.count()).toBe(1);
+    expect(close.count()).toBe(1);
+  } finally {
+    close.restore();
+    commit.restore();
     clock.mockRestore();
+  }
+  expect(inspect(path)).toEqual({
+    subscriptions: [],
+    state: [{ last_generation: 9, access_revoked_at_sec: cutoff }],
   });
-  const result = await revoke(path);
-  fault.restore();
-  expect(result).toMatchObject({ code: 1, protocol: '' });
-  expect(JSON.parse(result.diagnostics)).toMatchObject({
-    event: 'cli.failed',
-    outcome,
-    reason: 'storage_write_failed',
-  });
-  expect(result.diagnostics).not.toContain(basename(path));
-  expect(result.diagnostics).not.toContain('Synthetic loss');
-  expect(result.diagnostics).not.toContain('synthetic-revocation-secret');
-  expect(fault.count()).toBe(1);
-  expect(inspect(other)).toEqual(unrevoked);
-  expect(inspect(path)).toEqual(
-    kind === 'constraint'
-      ? unrevoked
-      : { subscriptions: [], state: [{ last_generation: 9, access_revoked_at_sec: cutoff }] },
-  );
 });
+
+test.each([
+  ['constraint', 'not_committed', false],
+  ['constraint', 'not_committed', true],
+  ['lost-confirmation', 'unknown', false],
+  ['lost-confirmation', 'unknown', true],
+] as const)(
+  'reports %s as %s without acknowledging or repeating revocation (cleanup also failed: %s)',
+  async (kind, outcome, cleanupFailed) => {
+    const path = selection();
+    const other = selection();
+    seed(path);
+    seed(other);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(cutoff * 1000);
+    const fault = interceptRevocationCommit(path, kind);
+    const close = cleanupFailed ? loseCloseConfirmation(path, () => fault.count() === 1) : undefined;
+    try {
+      const { code, protocol, diagnostics } = await revoke(path);
+      expect([code, protocol]).toEqual([1, '']);
+      const diagnostic = JSON.parse(diagnostics) as Record<string, unknown>;
+      expect(diagnostic).toMatchObject({ event: 'cli.failed', outcome, reason: 'storage_write_failed' });
+      expect(diagnostic.cleanup_failed).toBe(cleanupFailed ? true : undefined);
+      expect(close?.count()).toBe(cleanupFailed ? 1 : undefined);
+      const markers = [
+        basename(path),
+        'Synthetic loss',
+        'synthetic-revocation-secret',
+        closeFailureMarker,
+        closeCauseMarker,
+      ];
+      expect(markers.some((marker) => diagnostics.includes(marker))).toBe(false);
+      expect(fault.count()).toBe(1);
+    } finally {
+      close?.restore();
+      fault.restore();
+      clock.mockRestore();
+    }
+    expect(inspect(other)).toEqual(unrevoked);
+    expect(inspect(path)).toEqual(
+      kind === 'constraint'
+        ? unrevoked
+        : { subscriptions: [], state: [{ last_generation: 9, access_revoked_at_sec: cutoff }] },
+    );
+  },
+);
 
 test('unknown outcome withholds cutoff reads and writes until exclusive reopen and authoritative reread', () => {
   const path = selection();

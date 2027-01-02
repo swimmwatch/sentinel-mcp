@@ -1,6 +1,6 @@
 import type { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
-import { run } from '#src/bootstrap/run';
+import { CommittedRevocationCleanupError, run } from '#src/bootstrap/run';
 import {
   ConfigurationError,
   httpVariables,
@@ -74,14 +74,26 @@ function parseAction(args: readonly string[]) {
   }
 }
 
-function failureReason(error: unknown): string {
-  return error instanceof CleanupError || error instanceof StorageError ? error.code : 'internal_error';
+function primaryStorageFailure(error: unknown): StorageError | undefined {
+  let primary = error;
+  while (primary instanceof CleanupError) {
+    primary = primary.errors[0];
+  }
+
+  return primary instanceof StorageError ? primary : undefined;
 }
 
-function revocationOutcome(error: unknown): 'not_committed' | 'unknown' | undefined {
-  const primary: unknown = error instanceof CleanupError ? error.errors[0] : error;
+function failureFields(error: unknown, revocation: boolean) {
+  if (error instanceof CommittedRevocationCleanupError) {
+    return { reason: 'cleanup_failed', outcome: 'committed' };
+  }
 
-  return primary instanceof StorageWriteError ? primary.outcome : undefined;
+  const primary = primaryStorageFailure(error);
+  const cleanup = error instanceof CleanupError;
+  const reason = primary?.code ?? (cleanup ? error.code : 'internal_error');
+  const outcome = revocation && primary instanceof StorageWriteError ? primary.outcome : undefined;
+
+  return { reason, ...(cleanup && primary && { cleanup_failed: true }), ...(outcome && { outcome }) };
 }
 
 /** Run the command line and return the process exit code. */
@@ -131,8 +143,7 @@ export async function runCommand(context: CommandContext): Promise<number> {
     if (error instanceof ConfigurationError) {
       log('error', component, 'cli.configuration.rejected', { field: error.field, code: error.code });
     } else {
-      const outcome = action === revokeCommand ? revocationOutcome(error) : undefined;
-      log('error', component, 'cli.failed', { reason: failureReason(error), ...(outcome && { outcome }) });
+      log('error', component, 'cli.failed', failureFields(error, action === revokeCommand));
     }
 
     return 1;
