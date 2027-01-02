@@ -11,8 +11,9 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
-import type { HttpConfiguration } from '#src/configuration';
 import type { Log } from '#src/logger';
+import type { HttpMcpDispatch } from '#src/mcp/http/admission';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { metadata } from '#src/metadata';
 import type { Release } from '#src/resources';
 
@@ -27,12 +28,6 @@ const oversizedRequest = JSON.stringify({
     message: `Payload Too Large: Request body must not exceed ${String(maxRequestBodySize)} bytes`,
   },
 });
-
-export type HttpMcpDispatch = (
-  request: IncomingMessage,
-  response: ServerResponse,
-  challenge: string,
-) => Promise<void>;
 
 function publicRequestedRevision(data: unknown): string {
   if (typeof data !== 'object' || data === null || !('requested' in data)) return 'unknown';

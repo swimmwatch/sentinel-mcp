@@ -1,6 +1,6 @@
-import type { HttpConfiguration } from '#src/configuration';
-import { serveHttp } from '#src/http';
 import type { Log } from '#src/logger';
+import { serveHttp } from '#src/mcp/http/run-http';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { runStdio, type StdioStreams } from '#src/mcp/stdio/run-stdio';
 
 type Mode =

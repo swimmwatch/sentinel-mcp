@@ -1,9 +1,9 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
-import type { HttpConfiguration } from '#src/configuration';
-import { createHttpBoundary } from '#src/http-boundary';
-import { createHttpMcp } from '#src/http-mcp';
 import type { Log } from '#src/logger';
+import { createHttpBoundary, type HttpMcpDispatch } from '#src/mcp/http/admission';
+import { createHttpMcp } from '#src/mcp/http/dispatch';
+import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { type ResourceScope, withResources } from '#src/resources';
 
 const component = 'http';
@@ -103,7 +103,7 @@ export async function serveHttp({ configuration, log, signal }: HttpOptions): Pr
 
   try {
     await withResources(signal, cleanupTimeoutMs, async (scope) => {
-      let dispatch: ReturnType<typeof createHttpMcp>['dispatch'] | undefined;
+      let dispatch: HttpMcpDispatch | undefined;
       await scope.acquire(() => {
         const mcp = createHttpMcp(configuration, log);
         dispatch = mcp.dispatch;

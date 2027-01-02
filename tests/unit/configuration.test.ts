@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ConfigurationError, readConfiguration } from '@/configuration.js';
+import { ConfigurationError, readConfiguration } from '@/configuration/read.js';
 import { logLevels } from '@/logger.js';
 
 test('uses info when the level is not set', () => {
