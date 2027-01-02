@@ -4,18 +4,19 @@
 
 Run commands from the repository root with Node.js 24 and npm 11. Use a focused command while editing and the complete gate before handoff.
 
-| Command                      | Purpose                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm ci --ignore-scripts`    | Install the locked tools without running package scripts.                                          |
-| `npm run check`              | Types, lint, formatting, all tests and the packed module. Needs no network.                        |
-| `npm run check:ci`           | The same gate with coverage thresholds and report files.                                           |
-| `npm run check:static`       | Types, lint and formatting only.                                                                   |
-| `npm run lint:workflows`     | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.                 |
-| `npm run security`           | Check the lockfile for high-severity advisories and verify package signatures. Online.             |
-| `npm run scan:repository`    | Check tracked repository content for secrets, unsafe configuration and licenses with pinned Trivy. |
-| `npm run build`              | Remove `dist/` and compile `src/`.                                                                 |
-| `npm run dev`                | Run the server from source. `npm start` runs the build.                                            |
-| `npm run format`, `lint:fix` | Change files. Review the result.                                                                   |
+| Command                   | Purpose                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm ci --ignore-scripts` | Install the locked tools without running package scripts.                                          |
+| `npm run check`           | Types, lint, formatting, all tests and the packed module. Needs no network.                        |
+| `npm run check:ci`        | The same gate with coverage thresholds and report files.                                           |
+| `npm run check:static`    | Types, lint and formatting only.                                                                   |
+| `npm run lint:workflows`  | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.                 |
+| `npm run security`        | Check the lockfile for high-severity advisories and verify package signatures. Online.             |
+| `npm run scan:repository` | Check tracked repository content for secrets, unsafe configuration and licenses with pinned Trivy. |
+| `npm run build`           | Remove `dist/` and compile `src/`.                                                                 |
+| `npm run dev`             | Run the server from source. `npm start` runs the build.                                            |
+| `npm run format`          | Apply runtime ESLint layout-only fixes, then Prettier. Review the diff.                            |
+| `npm run lint:fix`        | Apply all configured ESLint fixes. Review the diff.                                                |
 
 Focused test commands are in the [test guide](../../tests/README.md).
 
