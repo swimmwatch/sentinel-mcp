@@ -107,12 +107,19 @@ export function createWebhookStore(service: SubscriptionService): WebhookSubscri
       return settle(() => {
         if (typeof id !== 'string') return malformed();
 
-        // Keep elapsed records visible here so the SDK can finish its expiry path.
+        // An elapsed lifetime is durably retired by the service; the SDK sees absence.
         const row = accepted(service.get(id));
-        if (!row) return undefined;
+        if (!row) {
+          deletable.delete(id);
+
+          return undefined;
+        }
 
         const observedGeneration = deletable.get(id);
         if (observedGeneration !== undefined && observedGeneration !== row.generation) {
+          // Refuse the affected SDK operation. A later get can establish a fresh receipt;
+          // an intervening delete still has no generation it can use to claim this row.
+          deletable.delete(id);
           throw new WebhookStoreError('conflict');
         }
 
@@ -140,12 +147,10 @@ export function createWebhookStore(service: SubscriptionService): WebhookSubscri
         if (typeof id !== 'string') return malformed();
 
         const generation = deletable.get(id);
-        const cancelled = accepted(
-          service.cancel({ id, ...(generation === undefined ? {} : { generation }) }),
-        );
-        deletable.delete(id);
+        const result = service.cancel({ id, ...(generation === undefined ? {} : { generation }) });
+        if (result.kind === 'ok' || result.kind === 'conflict') deletable.delete(id);
 
-        return cancelled;
+        return accepted(result);
       });
     },
     async *listByName(name) {

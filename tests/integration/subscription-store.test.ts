@@ -179,6 +179,48 @@ test('ended subscriptions do not survive restart as active or reuse generations'
   expect(generationOf(reopened.service, expires.id)).toBe(5);
 });
 
+test.each(['get', 'list', 'refresh', 'cancel'] as const)(
+  'expiry observed by %s is permanent across a corrected clock',
+  (operation) => {
+    clock();
+    const path = join(temporaryWorkspace(), 'database.sqlite');
+    const first = open(path);
+    const input = { ...verified('sub_observed_expiry'), expiresAt: start + minute };
+    const other = { ...input, id: 'sub_unobserved_expiry' };
+    const signal = new AbortController().signal;
+    const foreign = createSubscriptionService(sqliteSubscriptions(first.database), foreignOwner, signal);
+    expect(first.service.save(input)).toEqual({ kind: 'ok', value: 1 });
+    expect(foreign.save(other)).toEqual({ kind: 'ok', value: 2 });
+
+    vi.setSystemTime(start + minute);
+    const observations = {
+      get: () => generationOf(first.service, input.id),
+      list: () => generations(first.service),
+      refresh: () => first.service.save({ ...input, generation: 1, expiresAt: start + 2 * minute }),
+      cancel: () => first.service.cancel({ id: input.id, generation: 1 }),
+    };
+    const expected = {
+      get: undefined,
+      list: [],
+      refresh: { kind: 'conflict' },
+      cancel: { kind: 'ok', value: false },
+    };
+    expect(observations[operation]()).toEqual(expected[operation]);
+    first.database.close();
+
+    vi.setSystemTime(start + 1);
+    const corrected = open(path, 'existing');
+    expect(generationOf(corrected.service, input.id)).toBeUndefined();
+    expect(corrected.service.save(input)).toEqual({ kind: 'ok', value: 3 });
+    const untouched = createSubscriptionService(
+      sqliteSubscriptions(corrected.database),
+      foreignOwner,
+      signal,
+    );
+    expect(generationOf(untouched, other.id)).toBe(2);
+  },
+);
+
 test('secret rotation retains the SDK deadline across restart and ends exactly at it', async () => {
   clock();
   const path = join(temporaryWorkspace(), 'database.sqlite');
@@ -216,10 +258,43 @@ test('secret rotation retains the SDK deadline across restart and ends exactly a
   }
   await renewed.close();
   reopened.database.close();
+  vi.setSystemTime(deadline - 1);
   const afterWindow = open(path, 'existing');
   const current = await afterWindow.webhookStore.get(id);
   expect(current?.secret === nextSecret).toBe(true);
   expect(current?.previousSecret === undefined).toBe(true);
+});
+
+test('a list observes the rotation deadline durably without extending or replacing the lifetime', () => {
+  clock();
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const first = open(path);
+  const input = verified('sub_list_rotation');
+  const nextSecret = `whsec_${btoa('b'.repeat(24))}`;
+  expect(first.service.save(input)).toEqual({ kind: 'ok', value: 1 });
+  vi.setSystemTime(start + minute);
+  const deadline = start + 6 * minute;
+  const previousSecret = { secret, expiresAt: deadline };
+  expect(first.service.save({ ...input, generation: 1, secret: nextSecret, previousSecret })).toEqual({
+    kind: 'ok',
+    value: 1,
+  });
+
+  vi.setSystemTime(deadline);
+  const listed = first.service.listActive(name);
+  const overlap = listed.kind === 'ok' && listed.value.some((entry) => entry.previousSecret !== undefined);
+  expect(overlap).toBe(false);
+  first.database.close();
+
+  vi.setSystemTime(deadline - 1);
+  const corrected = open(path, 'existing');
+  const row = corrected.service.get(input.id);
+  expect(row.kind === 'ok' && row.value?.secret === nextSecret).toBe(true);
+  expect(row.kind === 'ok' && row.value?.previousSecret === undefined).toBe(true);
+  expect(generationOf(corrected.service, input.id)).toBe(1);
+  expect(corrected.service.save({ ...input, generation: 1, secret: nextSecret, previousSecret })).toEqual({
+    kind: 'invalid',
+  });
 });
 
 test('invalid DTOs do not open a transaction; direct calls run the service Form', async () => {
@@ -301,9 +376,74 @@ test('competing generations and other-owner records cannot be replaced or delete
   expect(service.save({ ...input, generation: 1 })).toEqual({ kind: 'conflict' });
   await expect(webhookStore.put(stale)).rejects.toMatchObject({ code: 'conflict' });
   await expect(webhookStore.delete(input.id)).rejects.toMatchObject({ code: 'conflict' });
-  await expect(webhookStore.get(input.id)).rejects.toMatchObject({ code: 'conflict' });
+  await expect(webhookStore.delete(input.id)).rejects.toMatchObject({ code: 'conflict' });
+  expect((await webhookStore.get(input.id))?.id).toBe(input.id);
+  await expect(webhookStore.put(stale)).rejects.toMatchObject({ code: 'conflict' });
   expect(generations(service)).toEqual([{ id: input.id, generation: 3 }]);
   expect(generations(foreign)).toEqual([{ id: 'sub_other_owner', generation: 2 }]);
+  expect(database.isReady()).toBe(true);
+});
+
+test('the real SDK can re-observe a same-tick replacement without deleting it on a stale receipt', async () => {
+  clock();
+  const { database, service, webhookStore } = open(join(temporaryWorkspace(), 'database.sqlite'));
+  const client = await connect(webhookStore);
+  const { id } = await client.subscribe();
+  const current = verified(id);
+  expect(service.cancel({ id, generation: 1 })).toEqual({ kind: 'ok', value: true });
+  expect(service.save(current)).toEqual({ kind: 'ok', value: 2 });
+
+  await expect(client.unsubscribe(callback)).rejects.toMatchObject({ code: -32603, message: 'conflict' });
+  await expect(webhookStore.delete(id)).rejects.toMatchObject({ code: 'conflict' });
+  expect(generationOf(service, id)).toBe(2);
+
+  await expect(client.subscribe(2 * minute)).resolves.toMatchObject({ id });
+  expect(client.challenges()).toBe(1);
+  expect(generationOf(service, id)).toBe(2);
+  await expect(client.unsubscribe(callback)).resolves.toEqual({});
+  await expect(client.unsubscribe(callback)).rejects.toMatchObject({ code: -32023 });
+  expect(generationOf(service, id)).toBeUndefined();
+  expect(database.isReady()).toBe(true);
+});
+
+test('a malformed foreign partition is never decoded or changed by this owner', () => {
+  clock();
+  const { database, service } = open(join(temporaryWorkspace(), 'database.sqlite'));
+  const foreign = createSubscriptionService(
+    sqliteSubscriptions(database),
+    foreignOwner,
+    new AbortController().signal,
+  );
+  const own = verified('sub_owned_partition');
+  const collision = verified('sub_foreign_partition');
+  const another = verified('sub_foreign_other');
+  expect(service.save(own)).toEqual({ kind: 'ok', value: 1 });
+  expect(foreign.save(collision)).toEqual({ kind: 'ok', value: 2 });
+  expect(foreign.save(another)).toEqual({ kind: 'ok', value: 3 });
+  const malformed = '{"legacy":true}';
+  database.write((access) =>
+    access.run('UPDATE subscriptions SET arguments_json = ? WHERE id = ?', malformed, collision.id),
+  );
+
+  expect(service.get(collision.id)).toEqual({ kind: 'ok', value: undefined });
+  expect(service.save(collision)).toEqual({ kind: 'conflict' });
+  expect(service.save({ ...collision, generation: 2 })).toEqual({ kind: 'conflict' });
+  expect(service.cancel({ id: collision.id, generation: 2 })).toEqual({ kind: 'ok', value: false });
+  expect(service.save({ ...own, generation: 1, expiresAt: start + minute })).toEqual({
+    kind: 'ok',
+    value: 1,
+  });
+  expect(generations(service)).toEqual([{ id: own.id, generation: 1 }]);
+  const unchanged = database.write((access) =>
+    access.all(
+      'SELECT generation, arguments_json FROM subscriptions WHERE principal = ? ORDER BY generation',
+      foreignOwner,
+    ),
+  );
+  expect(unchanged).toEqual([
+    { generation: 2, arguments_json: malformed },
+    { generation: 3, arguments_json: '{}' },
+  ]);
   expect(database.isReady()).toBe(true);
 });
 
@@ -344,7 +484,8 @@ test('the Form state read and dependent refresh use the same open native transac
     this: DatabaseSync,
     sql,
   ) {
-    const subscriptionLookup = sql.startsWith('SELECT') && sql.includes('FROM subscriptions WHERE id = ?');
+    const subscriptionLookup =
+      sql.startsWith('SELECT') && sql.includes('FROM subscriptions WHERE principal = ? AND id = ?');
     const subscriptionRefresh = sql.startsWith('UPDATE subscriptions SET expires_at = ?');
     if (subscriptionLookup || subscriptionRefresh) {
       observations.push({ step: subscriptionLookup ? 'read' : 'refresh', inTransaction: this.isTransaction });
