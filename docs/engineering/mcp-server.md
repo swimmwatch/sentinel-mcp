@@ -39,6 +39,7 @@ The HTTP transport is a prerequisite for eventual event delivery to Dot; it does
 | Count at most 16 active `/mcp` exchanges, including initialization; release the slot when the exchange ends. This is not a session limit.               | Hold 16 ordinary discoveries and refuse the next one. Confirm a subsequent exchange can use a released slot after completion, refusal, cancellation or disconnect. Metadata and health stay separate. |
 | On stop, close admission first and finish or end existing work within one five-second cleanup budget. Pending listener rollback uses the same deadline. | Observe readiness fall while an admitted exchange drains. Check forced cleanup, pending-bind cancellation, redacted failure reporting and reuse of owned ports.                                       |
 | HTTP owns one explicitly selected private SQLite database.                                                                                              | Start the packaged command with a temporary store. A competing start fails safely; after stop it can reopen the store. A refusal never discloses the configured path.                                 |
+| Modern HTTP Events uses the common pre-body owner gate, strict DTOs and a closed callback policy.                                                       | Use the installed package to observe discovery, strict refusals and protected Events before and after local revocation; test challenge and repeat unsubscribe compatibility separately in process.    |
 
 ## Watcher runs
 

@@ -313,6 +313,21 @@ test.each([
     'src/mcp/http/webhook-store.ts',
     "export type * from '#src/subscriptions/service';\nexport type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';\n",
   ],
+  [
+    'bootstrap composing the HTTP application operation and its two adapters',
+    'src/bootstrap/run.ts',
+    "export { createWebhookStore } from '#src/mcp/http/webhook-store';\nexport { sqliteSubscriptions } from '#src/storage/subscription-operations';\nexport { createSubscriptionService } from '#src/subscriptions/service';\n",
+  ],
+  [
+    'HTTP dispatch attaching its private Events module',
+    'src/mcp/http/dispatch.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  ...['run-http', 'dispatch'].map((file): [string, string, string] => [
+    `HTTP ${file} keeping the webhook store contract type-only`,
+    `src/mcp/http/${file}.ts`,
+    "export type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';\n",
+  ]),
 ])('allows %s', async (_witness, filePath, code) => {
   expect(await violatedRules(filePath, code)).toEqual([]);
 });
@@ -486,9 +501,29 @@ test.each([
     "export * from '#src/subscriptions/service';\n",
   ],
   [
-    'the shipped dispatcher importing the still unwired webhook adapter',
+    'the shipped dispatcher bypassing bootstrap for the webhook store adapter',
     'src/mcp/http/dispatch.ts',
     "export * from '#src/mcp/http/webhook-store';\n",
+  ],
+  [
+    'bootstrap bypassing HTTP dispatch for its private Events module',
+    'src/bootstrap/run.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'stdio importing the private HTTP Events module',
+    'src/mcp/stdio/run-stdio.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'HTTP Events importing a production webhook dialer',
+    'src/mcp/http/events.ts',
+    "export { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';\n",
+  ],
+  [
+    'HTTP Events bypassing bootstrap for subscription operations',
+    'src/mcp/http/events.ts',
+    "export { createSubscriptionService } from '#src/subscriptions/service';\n",
   ],
   [
     'the HTTP dispatcher bypassing composition for local revocation',

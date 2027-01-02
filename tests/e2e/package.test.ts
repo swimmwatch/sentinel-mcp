@@ -282,9 +282,42 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
     id: 0,
     result: {
       supportedVersions: ['2026-07-28'],
+      capabilities: { events: {}, extensions: { 'io.modelcontextprotocol/events': {} } },
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version } },
     },
   });
+  const listing = await eventRequest(ports.mcp, 'events/list', token);
+  expect(listing.status).toBe(200);
+  expect(readJsonRpc(listing.body)).toEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      _meta: {
+        'io.modelcontextprotocol/serverInfo': {
+          name: manifest.name,
+          title: 'Sentinel MCP',
+          version: manifest.version,
+        },
+      },
+      resultType: 'complete',
+      events: [
+        {
+          name: 'server.test',
+          delivery: ['webhook'],
+          inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+          payloadSchema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { summary: { type: 'string' } },
+            required: ['summary'],
+          },
+        },
+      ],
+    },
+  });
+  const legacy = await eventRequest(ports.mcp, 'events/list', token, {}, { revision: '2025-06-18' });
+  expect(legacy.status).toBe(400);
+  expect(readJsonRpc(legacy.body)).toMatchObject({ error: { code: -32022 } });
 
   child.kill('SIGTERM');
   const exit: unknown[] = await finish();
@@ -299,6 +332,181 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
     ),
   ).toBe(false);
 });
+
+const syntheticDestination = 'https://challenge.invalid/synthetic-webhook';
+const syntheticSecret = `whsec_${btoa('a'.repeat(24))}`;
+const subscribeParams = {
+  name: 'server.test',
+  arguments: {},
+  delivery: { mode: 'webhook', url: syntheticDestination, secret: syntheticSecret },
+};
+const unsubscribeParams = { name: 'server.test', arguments: {}, delivery: { url: syntheticDestination } };
+const eventRequests = [
+  { method: 'events/list', params: {} },
+  { method: 'events/subscribe', params: subscribeParams },
+  { method: 'events/unsubscribe', params: unsubscribeParams },
+];
+
+function eventRequest(
+  port: number,
+  method: string,
+  token: string | undefined,
+  params: object = {},
+  options: { readonly delivery?: 'continue'; readonly revision?: string } = {},
+) {
+  const metadata = {
+    ...discoverRequest.params._meta,
+    ...(options.revision !== undefined && { 'io.modelcontextprotocol/protocolVersion': options.revision }),
+  };
+  const request = { ...discoverRequest, method, id: 1, params: { _meta: metadata, ...params } };
+
+  return discover(port, token, {
+    headers: {
+      'mcp-method': method,
+      ...('name' in params && typeof params.name === 'string' && { 'mcp-name': params.name }),
+      ...(options.revision !== undefined && { 'mcp-protocol-version': options.revision }),
+    },
+    body: JSON.stringify(request),
+    ...(options.delivery !== undefined && { delivery: options.delivery }),
+  });
+}
+
+test('packaged HTTP distinguishes malformed Events input from a closed callback destination', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stdout, stderr, finish } = await startHttp(env, ports);
+  const token = await sign();
+  const extra = 'synthetic-unknown-field';
+  const cases = [
+    { params: {}, label: 'missing subscription data' },
+    { params: { ...subscribeParams, [extra]: 1 }, label: 'unknown operation field' },
+    { params: { ...subscribeParams, arguments: null }, label: 'null arguments' },
+    { params: { ...subscribeParams, arguments: [] }, label: 'array arguments' },
+    { params: { ...subscribeParams, arguments: { watcherId: extra } }, label: 'filter arguments' },
+    { params: { ...subscribeParams, arguments: { ['__proto__']: {} } }, label: 'unknown prototype key' },
+    { params: { ...subscribeParams, cursor: null }, label: 'replay cursor' },
+    { params: { ...subscribeParams, maxAgeMs: 0 }, label: 'replay age' },
+    { params: { ...subscribeParams, ttlMs: false }, label: 'boolean TTL' },
+    { params: { ...subscribeParams, inputResponses: {} }, label: 'unneeded request state' },
+    { params: { ...subscribeParams, delivery: { mode: 'webhook', url: '' } }, label: 'missing secret' },
+    {
+      params: { ...subscribeParams, delivery: { ...subscribeParams.delivery, url: null } },
+      label: 'null URL',
+    },
+    {
+      params: { ...subscribeParams, delivery: { ...subscribeParams.delivery, [extra]: 0 } },
+      label: 'unknown delivery field',
+    },
+    { params: { ...subscribeParams, delivery: { mode: 'poll' } }, label: 'poll delivery' },
+  ];
+  const invalidParams = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'MCP request rejected' } };
+  for (const { params, label } of cases) {
+    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params);
+    expect({ label, response: readJsonRpc(response.body) }).toEqual({ label, response: invalidParams });
+  }
+  const unknownList = await eventRequest(ports.mcp, 'events/list', token, { [extra]: 1 });
+  const unknownTarget = await eventRequest(ports.mcp, 'events/unsubscribe', token, {
+    ...unsubscribeParams,
+    delivery: { ...unsubscribeParams.delivery, [extra]: null },
+  });
+  for (const { body } of [unknownList, unknownTarget]) {
+    expect(readJsonRpc(body)).toEqual(invalidParams);
+  }
+  const closed = await eventRequest(ports.mcp, 'events/subscribe', token, subscribeParams);
+  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams);
+  const absentArguments = await eventRequest(ports.mcp, 'events/subscribe', token, {
+    name: subscribeParams.name,
+    delivery: subscribeParams.delivery,
+    ttlMs: null,
+  });
+  for (const { body } of [closed, ended, absentArguments]) {
+    expect(readJsonRpc(body)).toEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      error: { code: -32024, message: 'MCP request rejected' },
+    });
+  }
+  for (const method of ['events/poll', 'events/stream']) {
+    const disabled = await eventRequest(ports.mcp, method, token, { name: 'server.test' });
+    expect(disabled.headers['content-type']).toBe('application/json');
+    expect(readJsonRpc(disabled.body)).toMatchObject({ error: { code: -32601 } });
+  }
+
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+  expect(await stdout).toBe('');
+  const diagnostics = await stderr;
+  expect(
+    [extra, syntheticDestination, syntheticSecret, token].some((value) => diagnostics.includes(value)),
+  ).toBe(false);
+});
+
+test('the offline-installed owner gate denies every Events operation before reading the body', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, finish } = await startHttp(env, ports);
+  const credentials = [
+    { token: undefined, status: 401 },
+    { token: await sign({ sub: 'synthetic-foreign-owner' }), status: 401 },
+    { token: await sign({ exp: 1 }), status: 401 },
+    { token: await sign({ scope: 'synthetic-foreign-scope' }), status: 403 },
+  ];
+  for (const { method, params } of eventRequests) {
+    for (const { token, status } of credentials) {
+      const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+      expect(response).toMatchObject({ status, informational: [], body: '' });
+    }
+  }
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+});
+
+// Windows terminates the child instead of delivering the graceful SIGTERM stop request.
+test.skipIf(process.platform === 'win32')(
+  'revocation protects installed Events while allowing proven later issuance and public metadata',
+  async () => {
+    const { env, ports, sign } = await startProvider();
+    const cutoff = 1_577_836_800;
+    const earlier = await sign({ iat: cutoff - 1 });
+    const sameSecond = await sign({ iat: cutoff + 0.9 });
+    const before = await startHttp(env, ports);
+    expect((await eventRequest(ports.mcp, 'events/list', earlier)).status).toBe(200);
+    const metadata = { path: '/.well-known/oauth-protected-resource/mcp' };
+    const beforeMetadata = await exchange(ports.mcp, metadata);
+    expect(beforeMetadata.status).toBe(200);
+    expect(before.child.kill('SIGTERM')).toBe(true);
+    expect(await before.finish()).toEqual([0, null]);
+
+    // Sample a past, fixed cutoff in the stopped-core test process, without waiting for a clock tick.
+    const clock = `data:text/javascript,Date.now=()=>${String(cutoff * 1000 + 500)}`;
+    const stopped = spawnSync(process.execPath, ['--import', clock, installed.entry, 'revoke-access'], {
+      cwd: installed.consumer,
+      env: { SENTINEL_MCP_DATABASE_PATH: env.SENTINEL_MCP_DATABASE_PATH },
+      encoding: 'utf8',
+      timeout: processTimeoutMs,
+    });
+    expect([stopped.status, stopped.signal, stopped.stdout === '']).toEqual([0, null, true]);
+    expect(JSON.parse(stopped.stderr) as unknown).toMatchObject({ event: 'cli.revocation.committed' });
+
+    const after = await startHttp(env, ports);
+    for (const { method, params } of eventRequests) {
+      for (const token of [earlier, sameSecond]) {
+        const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+        expect(response).toMatchObject({ status: 401, informational: [], body: '' });
+      }
+    }
+    const later = await sign({ iat: cutoff + 1 });
+    const discovery = await discover(ports.mcp, later);
+    expect(discovery.status).toBe(200);
+    expect(readJsonRpc(discovery.body)).toMatchObject({ result: { capabilities: { events: {} } } });
+    const list = await eventRequest(ports.mcp, 'events/list', later);
+    expect(list.status).toBe(200);
+    expect(readJsonRpc(list.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
+    const afterMetadata = await exchange(ports.mcp, metadata);
+    expect(afterMetadata.status).toBe(200);
+    expect(afterMetadata.body === beforeMetadata.body).toBe(true);
+    expect(after.child.kill('SIGTERM')).toBe(true);
+    expect(await after.finish()).toEqual([0, null]);
+  },
+);
 
 // Windows terminates the child instead of delivering SIGTERM.
 test.skipIf(process.platform === 'win32')(

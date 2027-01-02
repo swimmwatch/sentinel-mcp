@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
+import type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';
 import type { Log } from '#src/diagnostics/logger';
 import { type Release, type ResourceScope, withResources } from '#src/lifecycle/resources';
 import { createHttpBoundary, type HttpMcpDispatch } from '#src/mcp/http/admission';
@@ -14,6 +15,7 @@ interface HttpStorage {
   readonly isReady: () => boolean;
   readonly close: Release;
   readonly readAccessCutoff: () => number | null;
+  readonly webhookStore: WebhookSubscriptionStore;
 }
 
 interface HttpOptions {
@@ -131,7 +133,7 @@ export async function serveHttp({ configuration, log, openStorage, signal }: Htt
       await scope.acquire(() => {
         if (!store) throw new Error('HTTP store was not acquired');
 
-        const mcp = createHttpMcp(configuration, log, store.readAccessCutoff);
+        const mcp = createHttpMcp(configuration, log, store.readAccessCutoff, store.webhookStore);
         dispatch = mcp.dispatch;
 
         return mcp.close;
