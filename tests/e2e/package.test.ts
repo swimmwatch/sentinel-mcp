@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import process from 'node:process';
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -27,30 +27,26 @@ afterAll(() => {
 
 /** Start the installed stdio command and wait for each requested response. */
 async function startServer(env: NodeJS.ProcessEnv = {}, requests: readonly object[] = [initializeRequest]) {
-  const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env });
-  onTestFinished(() => {
-    child.kill('SIGKILL');
-  });
-  const closed = once(child, 'close');
-  const diagnostics = text(child.stderr);
+  const { child, endReplies, fail, send, waitForExit } = startStdioChild(env);
+  const stderr: string[] = [];
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
   const stdout: string[] = [];
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
   const lines = createInterface({ input: child.stdout });
+  lines.on('error', fail);
+  lines.once('close', endReplies);
   try {
-    for (const request of requests) {
-      const response = once(lines, 'line', { signal: AbortSignal.timeout(processTimeoutMs) });
-      child.stdin.write(`${JSON.stringify(request)}\n`);
-      await response;
-    }
+    for (const request of requests) await send(lines, request);
   } finally {
     lines.close();
+    child.stdout.resume();
   }
 
   const finish = async () => {
-    const [code, signal] = (await closed) as [number | null, NodeJS.Signals | null];
-    const events = (await diagnostics).trim().split('\n');
+    const exit = await waitForExit();
+    const events = stderr.join('').trim().split('\n');
     return {
-      exit: { code, signal },
+      exit,
       events: events.map((line) => (JSON.parse(line) as { event: string }).event),
       messages: stdout.join('').trim().split('\n').map(readJsonRpc),
     };
@@ -246,6 +242,58 @@ test('a leaked resource cannot keep the process alive and is reported by the exi
   expect(result).toMatchObject({ status: 1, signal: null, stdout: '' });
 });
 
+function startStdioChild(env: NodeJS.ProcessEnv) {
+  const cleanupTimeoutMs = 3000;
+  const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env });
+  const failure = new AbortController();
+  const repliesEnded = new AbortController();
+  const fail = () => failure.abort(new Error('Installed stdio command I/O failed'));
+  const endReplies = () => repliesEnded.abort(new Error('Installed stdio output closed before a reply'));
+  child.on('error', fail);
+  child.stdin.on('error', fail);
+  child.stdout.on('error', fail);
+  child.stderr.on('error', fail);
+  const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once('close', (code, signal) => {
+      resolve({ code, signal });
+      endReplies();
+    });
+  });
+  const waitForClose = async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const listening = new AbortController();
+    try {
+      return await Promise.race([
+        closed,
+        once(signal, 'abort', { signal: listening.signal }).then(() => {
+          throw new Error('Installed stdio close wait ended', { cause: signal.reason as unknown });
+        }),
+      ]);
+    } finally {
+      listening.abort();
+    }
+  };
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await waitForClose(AbortSignal.timeout(cleanupTimeoutMs));
+  });
+
+  const running = AbortSignal.any([AbortSignal.timeout(processTimeoutMs), failure.signal]);
+  const replying = AbortSignal.any([running, repliesEnded.signal]);
+  const send = async (lines: Interface, request: object) => {
+    const message = `${JSON.stringify(request)}\n`;
+    replying.throwIfAborted();
+    const response = once(lines, 'line', { signal: replying });
+    try {
+      child.stdin.write(message);
+    } catch {
+      fail();
+    }
+    await response;
+  };
+  return { child, endReplies, fail, send, waitForExit: () => waitForClose(running) };
+}
+
 test('the installed command rejects an invalid setting without repeating its value', () => {
   const marker = 'synthetic-secret';
   const result = spawnSync(process.execPath, [installed.entry], {
@@ -253,10 +301,13 @@ test('the installed command rejects an invalid setting without repeating its val
     env: { SENTINEL_MCP_LOG_LEVEL: marker },
     encoding: 'utf8',
     timeout: processTimeoutMs,
+    killSignal: 'SIGKILL',
   });
 
+  expect(result.status).toBe(1);
+  expect(result.signal).toBeNull();
+  expect(result.stdout).toBe('');
   expect(result.stderr.includes(marker)).toBe(false);
-  expect(result).toMatchObject({ status: 1, signal: null, stdout: '' });
   expect(JSON.parse(result.stderr) as unknown).toMatchObject({
     level: 'error',
     component: 'cli',
@@ -277,7 +328,7 @@ test('modern discovery and Events listing use the installed stdio registry', asy
       jsonrpc: '2.0',
       id: discoverRequest.id,
       result: {
-        supportedVersions: ['2026-07-28'],
+        supportedVersions: [discoverRequest.params._meta['io.modelcontextprotocol/protocolVersion']],
         capabilities: { events: {}, extensions: { 'io.modelcontextprotocol/events': {} } },
         _meta: {
           'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version },
