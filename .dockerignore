@@ -1,0 +1,18 @@
+# Send only the inputs needed to build the current core.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!src/cli.ts
+!src/command.ts
+!src/configuration.ts
+!src/events.ts
+!src/http-boundary.ts
+!src/http-mcp.ts
+!src/http.ts
+!src/logger.ts
+!src/metadata.ts
+!src/resources.ts
+!src/server.ts
+**/.env*

@@ -1,0 +1,22 @@
+# App fragment only. The approved vpn service supplies ordinary interface readiness.
+# Its health does not attest to fail-closed operation.
+services:
+  core:
+    # Use the verified manifest digest of the current approved local Sentinel build.
+    image: sentinel-mcp@sha256:${SENTINEL_IMAGE_DIGEST:?Set the verified local Sentinel application digest hex}
+    pull_policy: never
+    stdin_open: true
+    user: '1000:1000'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    restart: 'no'
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_healthy
