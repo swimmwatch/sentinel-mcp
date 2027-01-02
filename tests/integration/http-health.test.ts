@@ -1,48 +1,20 @@
-import { once } from 'node:events';
 import { request } from 'node:http';
-import { createServer, type Server } from 'node:net';
+import { join } from 'node:path';
 import process from 'node:process';
-import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
-import { runCommand } from '@/command/run-command.js';
+import { readHttpConfiguration } from '@/configuration/read.js';
+import { serveHttp } from '@/mcp/http/run-http.js';
+import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
+import { configuration, probeFreePorts, reservePort, start } from '@tests/helpers/http-command.js';
+import { exchange } from '@tests/helpers/http-provider.js';
+import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
 
 const loopback = '127.0.0.1';
 const requestTimeoutMs = 3000;
 
-interface Ports {
-  readonly mcp: number;
-  readonly health: number;
-}
-
-function close(server: Server): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.close((error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
-async function reservePort(port = 0) {
-  const server = createServer();
-  await once(server.listen(port, loopback), 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
-  return { port: address.port, release: () => close(server) };
-}
-
-async function probeFreePorts(ports?: Ports): Promise<Ports> {
-  const mcp = await reservePort(ports?.mcp);
-  try {
-    const health = await reservePort(ports?.health);
-    await health.release();
-    return { mcp: mcp.port, health: health.port };
-  } finally {
-    await mcp.release();
-  }
-}
+type Ports = Awaited<ReturnType<typeof probeFreePorts>>;
 
 function verifyBoundLoopback(ports: Ports): void {
   interface Handle {
@@ -75,55 +47,6 @@ function verifyBoundLoopback(ports: Ports): void {
   }
 }
 
-function configuration(ports: Ports): NodeJS.ProcessEnv {
-  return {
-    SENTINEL_MCP_HTTP_PORT: String(ports.mcp),
-    SENTINEL_MCP_HEALTH_PORT: String(ports.health),
-    SENTINEL_MCP_HTTP_ALLOWED_HOSTS: `localhost:${String(ports.mcp)}`,
-    SENTINEL_MCP_HTTP_ALLOWED_ORIGINS: 'https://app.example.test',
-    SENTINEL_MCP_HTTP_RESOURCE: 'https://sentinel.example.test/mcp',
-    SENTINEL_MCP_HTTP_ISSUER: 'https://issuer.example.test/',
-    SENTINEL_MCP_HTTP_JWKS_URL: 'https://issuer.example.test/jwks',
-    SENTINEL_MCP_HTTP_SCOPE: 'sentinel:read',
-    SENTINEL_MCP_HTTP_OWNER_SUBJECT: 'synthetic-owner',
-  };
-}
-
-function start(args: readonly string[], env: NodeJS.ProcessEnv) {
-  const stdin = new PassThrough();
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
-  const stop = new AbortController();
-  const output = Promise.all([text(stdout), text(stderr)]);
-  const started = Promise.withResolvers<void>();
-  stderr.setEncoding('utf8').on('data', (chunk: string) => {
-    if (chunk.includes('"event":"server.started"')) started.resolve();
-  });
-  const result = runCommand({
-    args,
-    env,
-    signal: stop.signal,
-    stdin: stdin as unknown as NodeJS.ReadStream,
-    stdout,
-    stderr,
-  }).then(async (code) => {
-    stdout.end();
-    stderr.end();
-    const [protocol, diagnostics] = await output;
-    return { code, protocol, diagnostics };
-  });
-  onTestFinished(async () => {
-    stop.abort();
-    stdin.end();
-    await result;
-  });
-  const running = async () => {
-    const code = await Promise.race([started.promise, result.then(({ code }) => code)]);
-    if (typeof code === 'number') throw new Error(`HTTP mode exited before startup: ${String(code)}`);
-  };
-  return { stdin, stop, result, running };
-}
-
 function send(
   port: number,
   path: string,
@@ -143,8 +66,8 @@ function send(
   });
 }
 
-async function verifyRestart(ports: Ports): Promise<void> {
-  const command = start(['--http'], configuration(ports));
+async function verifyRestart(ports: Ports, env: NodeJS.ProcessEnv): Promise<void> {
+  const command = start(['--http'], env);
   await command.running();
   expect((await send(ports.health, '/healthz')).status).toBe(200);
   command.stop.abort();
@@ -175,6 +98,57 @@ test('explicit HTTP is live and ready on its separate loopback health listener',
     .split('\n')
     .map((line) => (JSON.parse(line) as { event: string }).event);
   expect(events).toEqual(['server.started', 'server.stopping', 'server.stopped']);
+  await probeFreePorts(ports);
+});
+
+test('one readiness decision fences MCP after a failure in the injected store', async () => {
+  const ports = await probeFreePorts();
+  const settings = readHttpConfiguration(configuration(ports));
+  const stop = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<ReturnType<typeof openSubscriptionDatabase>>();
+  const serving = serveHttp({
+    configuration: settings,
+    signal: stop.signal,
+    log(_level, _component, event) {
+      if (event === 'server.started') started.resolve();
+    },
+    openStorage() {
+      const store = openSubscriptionDatabase(settings.databasePath);
+      opened.resolve(store);
+      const unexpected = () => {
+        throw new Error('Health must not use subscription state');
+      };
+      return {
+        close: store.close,
+        isReady: store.isReady,
+        readAccessCutoff: store.readAccessCutoff,
+        webhookStore: { get: unexpected, put: unexpected, delete: unexpected, listByName: unexpected },
+      };
+    },
+  });
+  try {
+    await Promise.race([started.promise, serving]);
+    expect(await send(ports.health, '/readyz')).toEqual({ status: 200, body: 'ready\n' });
+    const store = await opened.promise;
+    expect(() => store.write((access) => access.exec('INSERT INTO missing_fixture VALUES (1)'))).toThrow(
+      'storage_write_failed',
+    );
+
+    expect(await send(ports.health, '/healthz')).toEqual({ status: 200, body: 'ok\n' });
+    expect(await send(ports.health, '/readyz')).toEqual({ status: 503, body: 'not ready\n' });
+    const headers = { host: `localhost:${String(ports.mcp)}` };
+    const refused = await exchange(ports.mcp, { path: '/mcp', method: 'POST', headers });
+    expect(refused).toMatchObject({ status: 503, body: '' });
+    const metadata = await exchange(ports.mcp, {
+      path: '/.well-known/oauth-protected-resource/mcp',
+      headers,
+    });
+    expect(metadata.status).toBe(200);
+  } finally {
+    stop.abort();
+    await serving;
+  }
   await probeFreePorts(ports);
 });
 
@@ -224,6 +198,9 @@ test.each([
   { field: 'SENTINEL_MCP_HTTP_JWKS_URL', value: 'https://issuer.example.test/jwks#marker' },
   { field: 'SENTINEL_MCP_HTTP_SCOPE', value: 'sentinel:read sentinel:write' },
   { field: 'SENTINEL_MCP_HTTP_OWNER_SUBJECT', value: undefined },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: '' },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: ':memory:' },
+  { field: 'SENTINEL_MCP_DATABASE_PATH', value: 'file:synthetic-memory?mode=memory' },
 ])('rejects invalid or missing $field without binding', async ({ field, value }) => {
   const ports = await probeFreePorts();
   const result = await start(['--http'], { ...configuration(ports), [field]: value }).result;
@@ -265,16 +242,17 @@ test.each(['mcp', 'health'] as const)(
   'a failed bind on %s rolls back and a later start reuses both ports',
   async (port) => {
     const ports = await probeFreePorts();
+    const env = configuration(ports);
     const blocker = await reservePort(ports[port]);
     try {
-      const result = await start(['--http'], configuration(ports)).result;
+      const result = await start(['--http'], env).result;
       expect(result).toMatchObject({ code: 1, protocol: '' });
       expect(JSON.parse(result.diagnostics)).toMatchObject({ event: 'cli.failed', reason: 'internal_error' });
     } finally {
       await blocker.release();
     }
     await probeFreePorts(ports);
-    await verifyRestart(ports);
+    await verifyRestart(ports, env);
   },
 );
 
@@ -282,16 +260,160 @@ test.each(['mcp', 'health'] as const)(
   'a stop during startup with %s occupied permits a later start',
   async (port) => {
     const ports = await probeFreePorts();
+    const env = configuration(ports);
     const blocker = await reservePort(ports[port]);
     try {
       // Cancel while the first listen is pending, before startup can report any bind result.
-      const command = start(['--http'], configuration(ports));
+      const command = start(['--http'], env);
       command.stop.abort();
       expect(await command.result).toEqual({ code: 0, protocol: '', diagnostics: '' });
     } finally {
       await blocker.release();
     }
     await probeFreePorts(ports);
-    await verifyRestart(ports);
+    await verifyRestart(ports, env);
   },
 );
+
+test('the exclusive store uses WAL/FULL and does not acknowledge a failed write', () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    const modes = store.write((database) => [
+      database.all('PRAGMA locking_mode')[0]?.locking_mode,
+      database.all('PRAGMA journal_mode')[0]?.journal_mode,
+      database.all('PRAGMA synchronous')[0]?.synchronous,
+    ]);
+    expect(modes).toEqual(['exclusive', 'wal', 2]);
+    store.write((database) => {
+      database.exec('UPDATE subscription_state SET last_generation = 1');
+    });
+    const ended = store.write((access) => access);
+    expect(() => ended.exec('UPDATE subscription_state SET last_generation = 2')).toThrow(
+      'storage_write_failed',
+    );
+    expect(() =>
+      store.write((database) => {
+        database.exec(
+          'UPDATE subscription_state SET last_generation = 2; INSERT INTO subscription_state VALUES (1, 0, NULL)',
+        );
+      }),
+    ).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+    expect(() => store.write(() => undefined)).toThrow('storage_write_failed');
+  } finally {
+    store.close();
+    store.close();
+  }
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    const rows = reopened.write((database) => database.all('SELECT last_generation FROM subscription_state'));
+    expect(rows).toEqual([{ last_generation: 1 }]);
+  } finally {
+    reopened.close();
+  }
+});
+
+test.each(['COMMIT', 'SAVEPOINT fixture'])('the database owns transaction control: %s', (control) => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    expect(() =>
+      store.write((access) => {
+        access.exec('UPDATE subscription_state SET last_generation = 1');
+        access.exec(control);
+      }),
+    ).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(reopened.write((access) => access.all('SELECT last_generation FROM subscription_state'))).toEqual([
+      { last_generation: 0 },
+    ]);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('the store refuses further SQL after SQLite rolls back the transaction', () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    store.write((access) => {
+      access.exec('UPDATE subscription_state SET last_generation = 1');
+    });
+    expect(() =>
+      store.write((access) => {
+        access.exec('UPDATE subscription_state SET last_generation = 2');
+        expect(() => access.exec('INSERT OR ROLLBACK INTO subscription_state VALUES (1, 0, NULL)')).toThrow(
+          'UNIQUE constraint failed',
+        );
+        expect(() => access.exec('UPDATE subscription_state SET last_generation = 3')).toThrow(
+          'storage_write_failed',
+        );
+      }),
+    ).toThrow(expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }));
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(reopened.write((access) => access.all('SELECT last_generation FROM subscription_state'))).toEqual([
+      { last_generation: 1 },
+    ]);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('the store refuses a declared asynchronous write before invoking it', () => {
+  const store = openSubscriptionDatabase(join(temporaryWorkspace(), 'synthetic-state.sqlite'));
+  let invoked = false;
+  const mutate = async () => {
+    invoked = true;
+    await Promise.resolve();
+  };
+  try {
+    // Unknown return types still need a runtime guard.
+    expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
+    expect(invoked).toBe(false);
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+});
+
+test('the store rolls back a write returning a Promise and denies its deferred SQL', async () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    let deferred: Promise<void> | undefined;
+    const mutate = (database: Parameters<Parameters<typeof store.write>[0]>[0]) => {
+      database.exec('UPDATE subscription_state SET last_generation = 1');
+      deferred = Promise.resolve().then(() =>
+        database.exec('UPDATE subscription_state SET last_generation = 2'),
+      );
+      return deferred;
+    };
+    expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+    await expect(deferred).rejects.toThrow('storage_write_failed');
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(
+      reopened.write((database) => database.all('SELECT last_generation FROM subscription_state')),
+    ).toEqual([{ last_generation: 0 }]);
+  } finally {
+    reopened.close();
+  }
+});

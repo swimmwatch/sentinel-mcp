@@ -2,7 +2,7 @@
 
 ## Commands
 
-Run commands from the repository root with Node.js 24 and npm 11. Use a focused command while editing and the complete gate before handoff.
+Run commands from the repository root with Node.js 24.15 or later in the Node 24 line and npm 11. Use a focused command while editing and the complete gate before handoff.
 
 | Command                   | Purpose                                                                                            |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |

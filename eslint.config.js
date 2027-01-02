@@ -129,6 +129,16 @@ export default defineConfig([
     },
   },
   {
+    // The pinned rule still marks the 24.15 SQLite module experimental. Keep member checks in the owner and native witnesses.
+    files: [
+      'src/storage/subscription-database.ts',
+      'tests/integration/revoke-access.test.ts',
+      'tests/integration/subscription-migrations.test.ts',
+      'tests/integration/subscription-store.test.ts',
+    ],
+    rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
+  },
+  {
     // The entry point owns the process: it hands the streams over and enforces the exit.
     files: ['src/cli.ts'],
     rules: {

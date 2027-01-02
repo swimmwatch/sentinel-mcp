@@ -8,4 +8,5 @@ export interface HttpConfiguration {
   readonly jwksUrl: string;
   readonly scope: string;
   readonly ownerSubject: string;
+  readonly databasePath: string;
 }

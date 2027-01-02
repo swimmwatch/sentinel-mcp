@@ -31,6 +31,7 @@ const roles = new Map<string, Role>([
         'src/diagnostics/logger': 'value',
         'src/lifecycle/resources': 'value',
         'src/metadata': 'value',
+        'src/storage/failure': 'value',
       },
       external: { 'node:stream': 'type', 'node:util': 'value' },
     },
@@ -40,10 +41,16 @@ const roles = new Map<string, Role>([
     {
       rank: 4,
       local: {
+        'src/access/revoke-access': 'value',
         'src/diagnostics/logger': 'type',
+        'src/lifecycle/resources': 'value',
         'src/mcp/http/run-http': 'value',
         'src/mcp/http/settings': 'type',
+        'src/mcp/http/webhook-store': 'value',
         'src/mcp/stdio/run-stdio': 'value',
+        'src/storage/subscription-database': 'value',
+        'src/storage/subscription-operations': 'value',
+        'src/subscriptions/service': 'value',
       },
     },
   ],
@@ -58,7 +65,19 @@ const roles = new Map<string, Role>([
         'src/mcp/http/dispatch': 'value',
         'src/mcp/http/settings': 'type',
       },
-      external: { 'node:events': 'value', 'node:http': 'value' },
+      external: {
+        '@modelcontextprotocol/server/ext/events': 'type',
+        'node:events': 'value',
+        'node:http': 'value',
+      },
+    },
+  ],
+  [
+    'src/mcp/http/webhook-store',
+    {
+      rank: 3,
+      local: { 'src/subscriptions/service': 'type' },
+      external: { '@modelcontextprotocol/server/ext/events': 'type' },
     },
   ],
   [
@@ -81,20 +100,36 @@ const roles = new Map<string, Role>([
         'src/diagnostics/logger': 'type',
         'src/lifecycle/resources': 'type',
         'src/mcp/http/admission': 'type',
+        'src/mcp/http/events': 'value',
         'src/mcp/http/settings': 'type',
         'src/metadata': 'value',
       },
       external: {
         '@modelcontextprotocol/node': 'value',
         '@modelcontextprotocol/server': 'value',
+        '@modelcontextprotocol/server/ext/events': 'type',
         jose: 'value',
         'node:http': 'type',
       },
     },
   ],
   [
+    'src/mcp/http/events',
+    {
+      rank: 1,
+      external: {
+        '@modelcontextprotocol/server': 'value',
+        '@modelcontextprotocol/server/ext/events': 'value',
+      },
+    },
+  ],
+  [
     'src/configuration/read',
-    { rank: 1, local: { 'src/diagnostics/logger': 'value', 'src/mcp/http/settings': 'type' } },
+    {
+      rank: 1,
+      local: { 'src/diagnostics/logger': 'value', 'src/mcp/http/settings': 'type' },
+      external: { 'node:path': 'value' },
+    },
   ],
   ['src/forms/rules', { rank: 1, local: { 'src/forms/form': 'type' } }],
   [
@@ -129,11 +164,51 @@ const roles = new Map<string, Role>([
       external: { '@modelcontextprotocol/server/ext/events': 'value' },
     },
   ],
+  [
+    'src/storage/subscription-operations',
+    {
+      rank: 3,
+      local: {
+        'src/storage/failure': 'value',
+        'src/storage/subscription-database': 'type',
+        'src/storage/subscription-migrations': 'value',
+        'src/storage/subscription-record': 'value',
+        'src/subscriptions/service': 'type',
+      },
+    },
+  ],
+  [
+    'src/subscriptions/service',
+    { rank: 2, local: { 'src/forms/form': 'value', 'src/forms/rules': 'value' } },
+  ],
+  [
+    'src/storage/subscription-database',
+    {
+      rank: 2,
+      local: {
+        'src/lifecycle/resources': 'value',
+        'src/storage/failure': 'value',
+        'src/storage/subscription-migrations': 'value',
+        'src/storage/subscription-record': 'value',
+      },
+      external: {
+        'node:fs': 'value',
+        'node:path': 'value',
+        'node:process': 'value',
+        'node:sqlite': 'value',
+        'node:util/types': 'value',
+      },
+    },
+  ],
+  ['src/access/revoke-access', { rank: 0 }],
   ['src/diagnostics/logger', { rank: 0 }],
   ['src/forms/form', { rank: 0 }],
   ['src/lifecycle/resources', { rank: 0 }],
   ['src/mcp/http/settings', { rank: 0 }],
   ['src/metadata', { rank: 0, external: { 'node:fs': 'value' } }],
+  ['src/storage/failure', { rank: 0 }],
+  ['src/storage/subscription-migrations', { rank: 0 }],
+  ['src/storage/subscription-record', { rank: 1, local: { 'src/storage/failure': 'value' } }],
 ]);
 
 function allowsEdge(edge: Edge | undefined, typeOnly: boolean): boolean {

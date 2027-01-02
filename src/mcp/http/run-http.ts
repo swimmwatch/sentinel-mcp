@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
+import type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';
 import type { Log } from '#src/diagnostics/logger';
-import { type ResourceScope, withResources } from '#src/lifecycle/resources';
+import { type Release, type ResourceScope, withResources } from '#src/lifecycle/resources';
 import { createHttpBoundary, type HttpMcpDispatch } from '#src/mcp/http/admission';
 import { createHttpMcp } from '#src/mcp/http/dispatch';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
@@ -10,9 +11,17 @@ const component = 'http';
 const loopback = '127.0.0.1';
 const cleanupTimeoutMs = 5000;
 
+interface HttpStorage {
+  readonly isReady: () => boolean;
+  readonly close: Release;
+  readonly readAccessCutoff: () => number | null;
+  readonly webhookStore: WebhookSubscriptionStore;
+}
+
 interface HttpOptions {
   readonly configuration: HttpConfiguration;
   readonly log: Log;
+  readonly openStorage: () => HttpStorage;
   readonly signal: AbortSignal;
 }
 
@@ -98,20 +107,33 @@ function createHealth(isReady: () => boolean): RequestListener {
   };
 }
 
-/** Host both loopback listeners in a single resource scope. */
-export async function serveHttp({ configuration, log, signal }: HttpOptions): Promise<void> {
+/** Host both loopback listeners and the private store in a single resource scope. */
+export async function serveHttp({ configuration, log, openStorage, signal }: HttpOptions): Promise<void> {
   const startedAt = performance.now();
   const stop = Promise.withResolvers<void>();
   const onStop = () => stop.resolve();
   let bound = false;
-  const isReady = () => bound && !signal.aborted;
+  let store: HttpStorage | undefined;
+  const isReady = () => {
+    const storageReady = store?.isReady() ?? false;
+
+    return bound && !signal.aborted && storageReady;
+  };
   signal.addEventListener('abort', onStop, { once: true });
 
   try {
     await withResources(signal, cleanupTimeoutMs, async (scope) => {
+      // Acquire first so the store outlives the listeners and MCP handler during the drain.
+      await scope.acquire(() => {
+        store = openStorage();
+
+        return store.close;
+      });
       let dispatch: HttpMcpDispatch | undefined;
       await scope.acquire(() => {
-        const mcp = createHttpMcp(configuration, log);
+        if (!store) throw new Error('HTTP store was not acquired');
+
+        const mcp = createHttpMcp(configuration, log, store.readAccessCutoff, store.webhookStore);
         dispatch = mcp.dispatch;
 
         return mcp.close;

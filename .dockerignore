@@ -4,6 +4,7 @@
 !package-lock.json
 !tsconfig.json
 !tsconfig.build.json
+!src/access/revoke-access.ts
 !src/bootstrap/run.ts
 !src/cli.ts
 !src/command/run-command.ts
@@ -14,10 +15,18 @@
 !src/lifecycle/resources.ts
 !src/mcp/http/admission.ts
 !src/mcp/http/dispatch.ts
+!src/mcp/http/events.ts
 !src/mcp/http/run-http.ts
 !src/mcp/http/settings.ts
+!src/mcp/http/webhook-store.ts
 !src/mcp/stdio/connection.ts
 !src/mcp/stdio/events.ts
 !src/mcp/stdio/run-stdio.ts
 !src/metadata.ts
+!src/storage/failure.ts
+!src/storage/subscription-database.ts
+!src/storage/subscription-migrations.ts
+!src/storage/subscription-operations.ts
+!src/storage/subscription-record.ts
+!src/subscriptions/service.ts
 **/.env*

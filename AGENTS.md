@@ -1,6 +1,6 @@
 # Sentinel MCP
 
-This workspace contains the engineering foundation and a stdio MCP server without tools. MCP Events is wired in without event types. There is no watcher engine, isolation boundary or delivery to Dot.
+This workspace contains the engineering foundation and an MCP server without tools, with default stdio and opt-in owner-only HTTP. The stdio Events registry is empty; authorized HTTP clients can discover `server.test`, but callback destinations remain closed. There is no watcher engine, isolation boundary or delivery to Dot.
 
 ## Agent skills
 

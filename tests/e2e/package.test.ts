@@ -1,10 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, sep } from 'node:path';
 import process from 'node:process';
 import { createInterface, type Interface } from 'node:readline';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import type { JWTPayload } from 'jose';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { installPackedPackage } from '@tests/helpers/installed-package.js';
@@ -92,10 +95,12 @@ test('an MCP client connects, reads the identity and disconnects', async () => {
   await client.ping();
 });
 
-test('configured HTTP ports do not activate listeners in default stdio or help', async () => {
+test('default stdio, help and version do not open configured HTTP listeners or storage', async () => {
   const { env, ports } = await startProvider();
+  const path = env.SENTINEL_MCP_DATABASE_PATH;
   const { child, finish } = await startServer(env);
   await httpPorts(ports.mcp, ports.health);
+  expect(existsSync(path)).toBe(false);
   child.stdin.end();
   expect(await finish()).toMatchObject(cleanStop);
 
@@ -107,7 +112,16 @@ test('configured HTTP ports do not activate listeners in default stdio or help',
   });
   expect(result).toMatchObject({ status: 0, stderr: '' });
   expect(result.stdout).toContain('Usage: sentinel-mcp');
+  expect(result.stdout).toContain('SENTINEL_MCP_DATABASE_PATH');
+  const version = spawnSync(process.execPath, [installed.entry, '--http', '--version'], {
+    cwd: installed.consumer,
+    env,
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+  expect(version).toMatchObject({ status: 0, stdout: `${manifest.version}\n`, stderr: '' });
   await httpPorts(ports.mcp, ports.health);
+  expect(existsSync(path)).toBe(false);
 });
 
 async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: number }) {
@@ -135,6 +149,126 @@ async function startHttp(env: NodeJS.ProcessEnv, ports: { mcp: number; health: n
   return { child, stdout, stderr, finish, stopping: () => observe(stopping.promise) };
 }
 
+function refusedHttp(
+  env: NodeJS.ProcessEnv,
+  reason: 'invalid_configuration' | 'storage_busy' | 'storage_unusable',
+  marker: string,
+) {
+  const result = spawnSync(process.execPath, [installed.entry, '--http'], {
+    cwd: installed.consumer,
+    env,
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+  expect([result.status, result.signal, result.stdout === '']).toEqual([1, null, true]);
+  expect(result.stderr.includes(marker)).toBe(false);
+  const diagnostic: unknown = JSON.parse(result.stderr);
+  if (reason === 'invalid_configuration') {
+    expect(diagnostic).toMatchObject({
+      event: 'cli.configuration.rejected',
+      field: 'SENTINEL_MCP_DATABASE_PATH',
+      code: reason,
+    });
+  } else {
+    expect(diagnostic).toMatchObject({ event: 'cli.failed', reason });
+  }
+}
+
+test('packaged HTTP rejects missing and unusable database selections without listening', async () => {
+  const { env, ports } = await startProvider();
+  const marker = basename(env.SENTINEL_MCP_DATABASE_PATH);
+  const path = join(dirname(env.SENTINEL_MCP_DATABASE_PATH), 'missing-directory', marker);
+  refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: undefined }, 'invalid_configuration', marker);
+  refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: path }, 'storage_unusable', marker);
+  expect(existsSync(path)).toBe(false);
+  writeFileSync(env.SENTINEL_MCP_DATABASE_PATH, 'synthetic damaged database', { mode: 0o600 });
+  refusedHttp(env, 'storage_unusable', marker);
+  await httpPorts(ports.mcp, ports.health);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'packaged HTTP refuses exposed files and linked side files',
+  async () => {
+    const { env, ports } = await startProvider();
+    const path = env.SENTINEL_MCP_DATABASE_PATH;
+    const marker = basename(path);
+    writeFileSync(path, '', { mode: 0o600 });
+    chmodSync(path, 0o644);
+    refusedHttp(env, 'storage_unusable', marker);
+    chmodSync(path, 0o600);
+    const directory = dirname(path);
+    chmodSync(directory, 0o755);
+    try {
+      refusedHttp(env, 'storage_unusable', marker);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+    symlinkSync(path, `${path}-wal`);
+    refusedHttp(env, 'storage_unusable', marker);
+    expect(statSync(path, { throwIfNoEntry: false })?.size).toBe(0);
+    await httpPorts(ports.mcp, ports.health);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'packaged HTTP refuses a replaceable database directory',
+  async () => {
+    const { env, ports } = await startProvider();
+    const marker = basename(env.SENTINEL_MCP_DATABASE_PATH);
+    const parent = join(dirname(env.SENTINEL_MCP_DATABASE_PATH), 'shared');
+    const privateDirectory = join(parent, 'private');
+    mkdirSync(privateDirectory, { mode: 0o700, recursive: true });
+    chmodSync(parent, 0o777);
+    const path = join(privateDirectory, marker);
+    try {
+      refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: path }, 'storage_unusable', marker);
+      expect(existsSync(path)).toBe(false);
+      await httpPorts(ports.mcp, ports.health);
+    } finally {
+      chmodSync(parent, 0o700);
+    }
+    const alias = join(dirname(parent), 'alias');
+    symlinkSync(privateDirectory, alias, 'dir');
+    refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: join(alias, marker) }, 'storage_unusable', marker);
+    const ambiguous = `${alias}${sep}..${sep}${marker}`;
+    refusedHttp({ ...env, SENTINEL_MCP_DATABASE_PATH: ambiguous }, 'storage_unusable', marker);
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(env.SENTINEL_MCP_DATABASE_PATH)).toBe(false);
+  },
+);
+
+test('only one installed HTTP process owns the selected store until it stops', async () => {
+  const owner = await startProvider();
+  const challenger = await startProvider();
+  const path = owner.env.SENTINEL_MCP_DATABASE_PATH;
+  const env = { ...challenger.env, SENTINEL_MCP_DATABASE_PATH: path };
+  const marker = basename(path);
+  const running = await startHttp(owner.env, owner.ports);
+  expect((await exchange(owner.ports.health, { path: '/healthz' })).status).toBe(200);
+  expect((await exchange(owner.ports.health, { path: '/readyz' })).status).toBe(200);
+  const privateFiles =
+    process.platform === 'win32' ||
+    [path, `${path}-wal`].every((file) => {
+      const info = statSync(file, { throwIfNoEntry: false });
+      return info !== undefined && (info.mode & 0o777) === 0o600;
+    });
+  expect(privateFiles).toBe(true);
+  refusedHttp(env, 'storage_busy', marker);
+  await httpPorts(challenger.ports.mcp, challenger.ports.health);
+  expect((await exchange(owner.ports.health, { path: '/readyz' })).status).toBe(200);
+
+  expect(running.child.kill('SIGTERM')).toBe(true);
+  const exit: unknown[] = await running.finish();
+  const [code, signal] = exit;
+  expect(process.platform === 'win32' || (code === 0 && signal === null)).toBe(true);
+  expect(await running.stdout).toBe('');
+  expect((await running.stderr).includes(marker)).toBe(false);
+  const reopened = await startHttp(env, challenger.ports);
+  expect((await exchange(challenger.ports.health, { path: '/readyz' })).status).toBe(200);
+  expect(reopened.child.kill('SIGTERM')).toBe(true);
+  await reopened.finish();
+});
+
 test('a configured owner discovers the offline-installed HTTP package on the modern revision', async () => {
   const { env, ports, sign } = await startProvider();
   const { child, stdout, stderr, finish } = await startHttp(env, ports);
@@ -149,9 +283,42 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
     id: 0,
     result: {
       supportedVersions: ['2026-07-28'],
+      capabilities: { events: {}, extensions: { 'io.modelcontextprotocol/events': {} } },
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version } },
     },
   });
+  const listing = await eventRequest(ports.mcp, 'events/list', token);
+  expect(listing.status).toBe(200);
+  expect(readJsonRpc(listing.body)).toEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      _meta: {
+        'io.modelcontextprotocol/serverInfo': {
+          name: manifest.name,
+          title: 'Sentinel MCP',
+          version: manifest.version,
+        },
+      },
+      resultType: 'complete',
+      events: [
+        {
+          name: 'server.test',
+          delivery: ['webhook'],
+          inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+          payloadSchema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { summary: { type: 'string' } },
+            required: ['summary'],
+          },
+        },
+      ],
+    },
+  });
+  const legacy = await eventRequest(ports.mcp, 'events/list', token, {}, { revision: '2025-06-18' });
+  expect(legacy.status).toBe(400);
+  expect(readJsonRpc(legacy.body)).toMatchObject({ error: { code: -32022 } });
 
   child.kill('SIGTERM');
   const exit: unknown[] = await finish();
@@ -166,6 +333,237 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
     ),
   ).toBe(false);
 });
+
+const syntheticDestination = 'https://challenge.invalid/synthetic-webhook';
+const syntheticSecret = `whsec_${btoa('a'.repeat(24))}`;
+const subscribeParams = {
+  name: 'server.test',
+  arguments: {},
+  delivery: { mode: 'webhook', url: syntheticDestination, secret: syntheticSecret },
+};
+const unsubscribeParams = { name: 'server.test', arguments: {}, delivery: { url: syntheticDestination } };
+const eventRequests = [
+  { method: 'events/list', params: {} },
+  { method: 'events/subscribe', params: subscribeParams },
+  { method: 'events/unsubscribe', params: unsubscribeParams },
+];
+
+function eventRequest(
+  port: number,
+  method: string,
+  token: string | undefined,
+  params: object = {},
+  options: { readonly delivery?: 'continue'; readonly revision?: string; readonly metadata?: object } = {},
+) {
+  const metadata = {
+    ...discoverRequest.params._meta,
+    ...(options.revision !== undefined && { 'io.modelcontextprotocol/protocolVersion': options.revision }),
+    ...options.metadata,
+  };
+  const request = { ...discoverRequest, method, id: 1, params: { _meta: metadata, ...params } };
+
+  return discover(port, token, {
+    headers: {
+      'mcp-method': method,
+      ...('name' in params && typeof params.name === 'string' && { 'mcp-name': params.name }),
+      ...(options.revision !== undefined && { 'mcp-protocol-version': options.revision }),
+    },
+    body: JSON.stringify(request),
+    ...(options.delivery !== undefined && { delivery: options.delivery }),
+  });
+}
+
+test('packaged HTTP distinguishes malformed Events input from a closed callback destination', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stdout, stderr, finish } = await startHttp(env, ports);
+  const token = await sign();
+  const extra = 'synthetic-unknown-field';
+  const cases = [
+    { params: {}, label: 'missing subscription data' },
+    { params: { ...subscribeParams, [extra]: 1 }, label: 'unknown operation field' },
+    { params: { ...subscribeParams, arguments: null }, label: 'null arguments' },
+    { params: { ...subscribeParams, arguments: [] }, label: 'array arguments' },
+    { params: { ...subscribeParams, arguments: { watcherId: extra } }, label: 'filter arguments' },
+    { params: { ...subscribeParams, arguments: { ['__proto__']: {} } }, label: 'unknown prototype key' },
+    { params: { ...subscribeParams, cursor: 'synthetic-replay-cursor' }, label: 'replay cursor' },
+    { params: { ...subscribeParams, maxAgeMs: 0 }, label: 'replay age' },
+    { params: { ...subscribeParams, ttlMs: false }, label: 'boolean TTL' },
+    { params: { ...subscribeParams, inputResponses: {} }, label: 'unneeded request state' },
+    { params: { ...subscribeParams, delivery: { mode: 'webhook', url: '' } }, label: 'missing secret' },
+    {
+      params: { ...subscribeParams, delivery: { ...subscribeParams.delivery, url: null } },
+      label: 'null URL',
+    },
+    {
+      params: { ...subscribeParams, delivery: { ...subscribeParams.delivery, [extra]: 0 } },
+      label: 'unknown delivery field',
+    },
+    { params: { ...subscribeParams, delivery: { mode: 'poll' } }, label: 'poll delivery' },
+  ];
+  const invalidParams = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'MCP request rejected' } };
+  for (const { params, label } of cases) {
+    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params);
+    expect({ label, response: readJsonRpc(response.body) }).toEqual({ label, response: invalidParams });
+  }
+  const unknownList = await eventRequest(ports.mcp, 'events/list', token, { [extra]: 1 });
+  const unknownTarget = await eventRequest(ports.mcp, 'events/unsubscribe', token, {
+    ...unsubscribeParams,
+    delivery: { ...unsubscribeParams.delivery, [extra]: null },
+  });
+  for (const { body } of [unknownList, unknownTarget]) {
+    expect(readJsonRpc(body)).toEqual(invalidParams);
+  }
+  const closed = await eventRequest(ports.mcp, 'events/subscribe', token, subscribeParams);
+  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams);
+  const absentArguments = await eventRequest(ports.mcp, 'events/subscribe', token, {
+    name: subscribeParams.name,
+    delivery: subscribeParams.delivery,
+    ttlMs: null,
+  });
+  for (const { body } of [closed, ended, absentArguments]) {
+    expect(readJsonRpc(body)).toEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      error: { code: -32024, message: 'MCP request rejected' },
+    });
+  }
+  for (const method of ['events/poll', 'events/stream']) {
+    const disabled = await eventRequest(ports.mcp, method, token, { name: 'server.test' });
+    expect(disabled.headers['content-type']).toBe('application/json');
+    expect(readJsonRpc(disabled.body)).toMatchObject({ error: { code: -32601 } });
+  }
+
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+  expect(await stdout).toBe('');
+  const diagnostics = await stderr;
+  expect(
+    [extra, syntheticDestination, syntheticSecret, token].some((value) => diagnostics.includes(value)),
+  ).toBe(false);
+});
+
+test('packaged Events accepts explicit no-replay and string transport metadata without widening the DTO', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stderr, finish } = await startHttp(env, ports);
+  const token = await sign();
+  const marker = 'synthetic-trace-detail';
+  const metadata = {
+    traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-00`,
+    tracestate: `fixture=${marker}`,
+    baggage: `fixture=${marker}`,
+  };
+  const cases = [
+    { label: 'null cursor', params: { ...subscribeParams, cursor: null }, code: -32024 },
+    {
+      label: 'largest safe TTL',
+      params: { ...subscribeParams, ttlMs: Number.MAX_SAFE_INTEGER },
+      code: -32024,
+    },
+    { label: 'unsafe TTL', params: { ...subscribeParams, ttlMs: Number.MAX_SAFE_INTEGER + 1 }, code: -32602 },
+    { label: 'string trace metadata', params: subscribeParams, metadata, code: -32024 },
+    { label: 'non-string traceparent', params: subscribeParams, metadata: { traceparent: 1 }, code: -32602 },
+    { label: 'non-string tracestate', params: subscribeParams, metadata: { tracestate: {} }, code: -32602 },
+    { label: 'non-string baggage', params: subscribeParams, metadata: { baggage: null }, code: -32602 },
+    {
+      label: 'trace key as an operation field',
+      params: { ...subscribeParams, baggage: marker },
+      code: -32602,
+    },
+    { label: 'unknown metadata', params: subscribeParams, metadata: { unknown: marker }, code: -32602 },
+  ];
+  for (const { label, params, metadata: trace, code } of cases) {
+    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params, {
+      ...(trace !== undefined && { metadata: trace }),
+    });
+    expect.soft({ label, response: readJsonRpc(response.body) }).toEqual({
+      label,
+      response: { jsonrpc: '2.0', id: 1, error: { code, message: 'MCP request rejected' } },
+    });
+  }
+  const listed = await eventRequest(ports.mcp, 'events/list', token, {}, { metadata });
+  expect.soft(readJsonRpc(listed.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
+  expect(listed.body.includes(marker)).toBe(false);
+  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams, { metadata });
+  expect(readJsonRpc(ended.body)).toEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    error: { code: -32024, message: 'MCP request rejected' },
+  });
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+  expect((await stderr).includes(marker)).toBe(false);
+});
+
+test('the offline-installed owner gate denies every Events operation before reading the body', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, finish } = await startHttp(env, ports);
+  const credentials = [
+    { token: undefined, status: 401 },
+    { token: await sign({ sub: 'synthetic-foreign-owner' }), status: 401 },
+    { token: await sign({ exp: 1 }), status: 401 },
+    { token: await sign({ scope: 'synthetic-foreign-scope' }), status: 403 },
+  ];
+  for (const { method, params } of eventRequests) {
+    for (const { token, status } of credentials) {
+      const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+      expect(response).toMatchObject({ status, informational: [], body: '' });
+    }
+  }
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+});
+
+// Windows terminates the child instead of delivering the graceful SIGTERM stop request.
+test.skipIf(process.platform === 'win32')(
+  'revocation protects installed Events while allowing proven later issuance and public metadata',
+  async () => {
+    const { env, ports, sign } = await startProvider();
+    const cutoff = 1_577_836_800;
+    const earlier = await sign({ iat: cutoff - 1 });
+    const sameSecond = await sign({ iat: cutoff + 0.9 });
+    const missingIssuance = await sign();
+    const invalidIssuance = await sign({ iat: String(cutoff + 1) } as unknown as JWTPayload);
+    const before = await startHttp(env, ports);
+    expect((await eventRequest(ports.mcp, 'events/list', earlier)).status).toBe(200);
+    expect((await eventRequest(ports.mcp, 'events/list', missingIssuance)).status).toBe(200);
+    const metadata = { path: '/.well-known/oauth-protected-resource/mcp' };
+    const beforeMetadata = await exchange(ports.mcp, metadata);
+    expect(beforeMetadata.status).toBe(200);
+    expect(before.child.kill('SIGTERM')).toBe(true);
+    expect(await before.finish()).toEqual([0, null]);
+
+    // Sample a past, fixed cutoff in the stopped-core test process, without waiting for a clock tick.
+    const clock = `data:text/javascript,Date.now=()=>${String(cutoff * 1000 + 500)}`;
+    const stopped = spawnSync(process.execPath, ['--import', clock, installed.entry, 'revoke-access'], {
+      cwd: installed.consumer,
+      env: { SENTINEL_MCP_DATABASE_PATH: env.SENTINEL_MCP_DATABASE_PATH },
+      encoding: 'utf8',
+      timeout: processTimeoutMs,
+    });
+    expect([stopped.status, stopped.signal, stopped.stdout === '']).toEqual([0, null, true]);
+    expect(JSON.parse(stopped.stderr) as unknown).toMatchObject({ event: 'cli.revocation.committed' });
+
+    const after = await startHttp(env, ports);
+    for (const { method, params } of eventRequests) {
+      for (const token of [earlier, sameSecond, missingIssuance, invalidIssuance]) {
+        const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+        expect(response).toMatchObject({ status: 401, informational: [], body: '' });
+      }
+    }
+    const later = await sign({ iat: cutoff + 1 });
+    const discovery = await discover(ports.mcp, later);
+    expect(discovery.status).toBe(200);
+    expect(readJsonRpc(discovery.body)).toMatchObject({ result: { capabilities: { events: {} } } });
+    const list = await eventRequest(ports.mcp, 'events/list', later);
+    expect(list.status).toBe(200);
+    expect(readJsonRpc(list.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
+    const afterMetadata = await exchange(ports.mcp, metadata);
+    expect(afterMetadata.status).toBe(200);
+    expect(afterMetadata.body === beforeMetadata.body).toBe(true);
+    expect(after.child.kill('SIGTERM')).toBe(true);
+    expect(await after.finish()).toEqual([0, null]);
+  },
+);
 
 // Windows terminates the child instead of delivering SIGTERM.
 test.skipIf(process.platform === 'win32')(
@@ -192,6 +590,17 @@ test.skipIf(process.platform === 'win32')(
         () => undefined,
       );
       expect(health).toBe(200);
+      expect((await exchange(ports.health, { path: '/readyz' })).status).toBe(503);
+      const nextPorts = await httpPorts();
+      refusedHttp(
+        {
+          ...env,
+          SENTINEL_MCP_HTTP_PORT: String(nextPorts.mcp),
+          SENTINEL_MCP_HEALTH_PORT: String(nextPorts.health),
+        },
+        'storage_busy',
+        basename(env.SENTINEL_MCP_DATABASE_PATH),
+      );
       release.resolve();
       const response = await discovery;
       expect(response.status).toBe(200);

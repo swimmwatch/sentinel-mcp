@@ -7,6 +7,7 @@ import { runtimePaddingOptions } from '#scripts/format-runtime';
 // Probe files do not exist on disk, so only the typed rules are switched off.
 const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
 const sourceRule = 'sentinel/source-boundaries';
+const databaseOwner = 'src/storage/subscription-database.ts';
 const withoutSourceRule = new ESLint({
   overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [sourceRule]: 'off' } }],
 });
@@ -163,6 +164,9 @@ test.each([
 });
 
 test.each([
+  [databaseOwner, "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/integration/revoke-access.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/integration/subscription-store.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
@@ -192,9 +196,23 @@ test.each([
   expect(await violatedRules('src/nested/probe.ts', code)).toContain(rule);
 });
 
+test.each([
+  ['src/storage/probe.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  [databaseOwner, "export { Database } from 'node:sqlite';\n"],
+  ['tests/integration/revoke-access.test.ts', "export { Database } from 'node:sqlite';\n"],
+  ['tests/integration/subscription-store.test.ts', "export { Database } from 'node:sqlite';\n"],
+])('keeps Node.js built-in compatibility checks outside the precise SQLite exception', async (file, code) => {
+  expect(await violatedRules(file, code)).toContain('n/no-unsupported-features/node-builtins');
+});
+
 test('keeps the execution ban in the entry point', async () => {
   const code = "import { value } from 'node:child_process';\nexport const copy = value;\n";
   expect(await violatedRules('src/cli.ts', code)).toContain('no-restricted-imports');
+});
+
+test('keeps the execution ban in the SQLite owner even without the directed rule', async () => {
+  const code = "export { spawnSync } from 'node:child_process';\n";
+  expect(await violatedRules(databaseOwner, code, withoutSourceRule)).toContain('no-restricted-imports');
 });
 
 test.each([
@@ -250,6 +268,76 @@ test.each([
     'src/metadata.ts',
     "export { readFileSync } from 'node:fs';\n",
   ],
+  [
+    'bootstrap importing the concrete database opener for injection',
+    'src/bootstrap/run.ts',
+    "export { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the command importing the dependency-free storage failure contract',
+    'src/command/run-command.ts',
+    "export { StorageError } from '#src/storage/failure';\n",
+  ],
+  [
+    'the database importing only the shared failure and cleanup contracts',
+    databaseOwner,
+    "export { StorageError } from '#src/storage/failure';\nexport { CleanupError } from '#src/lifecycle/resources';\n",
+  ],
+  [
+    'the database importing its private numbered migrations',
+    databaseOwner,
+    "export { migrations } from '#src/storage/subscription-migrations';\n",
+  ],
+  [
+    'configuration importing native path parsing',
+    'src/configuration/read.ts',
+    "export { isAbsolute } from 'node:path';\n",
+  ],
+  [
+    'bootstrap composing local revocation with the shared scope',
+    'src/bootstrap/run.ts',
+    "export * from '#src/access/revoke-access';\nexport { withResources } from '#src/lifecycle/resources';\n",
+  ],
+  [
+    'the subscription service owning its Forms declarations',
+    'src/subscriptions/service.ts',
+    "export { defineForm } from '#src/forms/form';\nexport * from '#src/forms/rules';\n",
+  ],
+  [
+    'the subscription storage adapter using its two type-only boundaries',
+    'src/storage/subscription-operations.ts',
+    "export type * from '#src/subscriptions/service';\nexport type * from '#src/storage/subscription-database';\n",
+  ],
+  ...[databaseOwner, 'src/storage/subscription-operations.ts'].map((file): [string, string, string] => [
+    `${file} using the canonical stored record decoder`,
+    file,
+    "export { subscriptionFrom } from '#src/storage/subscription-record';\n",
+  ]),
+  [
+    'the stored record decoder using the private storage error contract',
+    'src/storage/subscription-record.ts',
+    "export { StorageError } from '#src/storage/failure';\n",
+  ],
+  [
+    'the webhook store adapter using SDK and subscription service types',
+    'src/mcp/http/webhook-store.ts',
+    "export type * from '#src/subscriptions/service';\nexport type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';\n",
+  ],
+  [
+    'bootstrap composing the HTTP application operation and its two adapters',
+    'src/bootstrap/run.ts',
+    "export { createWebhookStore } from '#src/mcp/http/webhook-store';\nexport { sqliteSubscriptions } from '#src/storage/subscription-operations';\nexport { createSubscriptionService } from '#src/subscriptions/service';\n",
+  ],
+  [
+    'HTTP dispatch attaching its private Events module',
+    'src/mcp/http/dispatch.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  ...['run-http', 'dispatch'].map((file): [string, string, string] => [
+    `HTTP ${file} keeping the webhook store contract type-only`,
+    `src/mcp/http/${file}.ts`,
+    "export type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';\n",
+  ]),
 ])('allows %s', async (_witness, filePath, code) => {
   expect(await violatedRules(filePath, code)).toEqual([]);
 });
@@ -381,6 +469,106 @@ test.each([
     'a SQLite dependency in bootstrap',
     'src/bootstrap/run.ts',
     "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'a database import bypassing composition in the command',
+    'src/command/run-command.ts',
+    "export { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'a database import bypassing injection in HTTP',
+    'src/mcp/http/run-http.ts',
+    "export { openSubscriptionDatabase } from '../../storage/subscription-database.js';\n",
+  ],
+  [
+    'bootstrap importing the private migrations bypassing the database owner',
+    'src/bootstrap/run.ts',
+    "export { migrations } from '#src/storage/subscription-migrations';\n",
+  ],
+  [
+    'a SQLite import beside the exact database owner',
+    'src/storage/subscription-migrations.ts',
+    "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'the record decoder accessing the database connection',
+    'src/storage/subscription-record.ts',
+    "export { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the record decoder importing native SQLite',
+    'src/storage/subscription-record.ts',
+    "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  [
+    'the database importing the concrete subscription operations',
+    databaseOwner,
+    "export { sqliteSubscriptions } from '#src/storage/subscription-operations';\n",
+  ],
+  [
+    'the failure contract importing the database back',
+    'src/storage/failure.ts',
+    "export type { openSubscriptionDatabase } from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the database owner importing the unapproved native HTTP module',
+    databaseOwner,
+    "export { request } from 'node:http';\n",
+  ],
+  [
+    'the subscription service importing its concrete storage adapter',
+    'src/subscriptions/service.ts',
+    "export * from '#src/storage/subscription-operations';\n",
+  ],
+  [
+    'the storage adapter treating the service as a value dependency',
+    'src/storage/subscription-operations.ts',
+    "export * from '#src/subscriptions/service';\n",
+  ],
+  [
+    'the shipped dispatcher bypassing bootstrap for the webhook store adapter',
+    'src/mcp/http/dispatch.ts',
+    "export * from '#src/mcp/http/webhook-store';\n",
+  ],
+  [
+    'bootstrap bypassing HTTP dispatch for its private Events module',
+    'src/bootstrap/run.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'stdio importing the private HTTP Events module',
+    'src/mcp/stdio/run-stdio.ts',
+    "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'HTTP Events importing a production webhook dialer',
+    'src/mcp/http/events.ts',
+    "export { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';\n",
+  ],
+  [
+    'HTTP Events bypassing bootstrap for subscription operations',
+    'src/mcp/http/events.ts',
+    "export { createSubscriptionService } from '#src/subscriptions/service';\n",
+  ],
+  [
+    'the HTTP dispatcher bypassing composition for local revocation',
+    'src/mcp/http/dispatch.ts',
+    "export * from '#src/access/revoke-access';\n",
+  ],
+  [
+    'the command bypassing bootstrap for local revocation',
+    'src/command/run-command.ts',
+    "export * from '#src/access/revoke-access';\n",
+  ],
+  [
+    'the fieldless revocation operation importing concrete SQLite',
+    'src/access/revoke-access.ts',
+    "export * from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the fieldless revocation operation importing Forms',
+    'src/access/revoke-access.ts',
+    "export * from '#src/forms/form';\n",
   ],
   ...formsCrossings.map(([filePath, specifier]): [string, string, string] => {
     const hashbang = filePath === 'src/cli.ts' ? '#!/usr/bin/env node\n' : '';

@@ -6,10 +6,12 @@ import {
   request,
   type RequestListener,
 } from 'node:http';
+import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { onTestFinished } from 'vitest';
 import { discoverRequest } from '@tests/helpers/protocol.js';
+import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 
 const loopback = '127.0.0.1';
 const timeoutMs = 3000;
@@ -94,6 +96,7 @@ export async function startProvider({
     SENTINEL_MCP_HTTP_JWKS_URL: `${issuer}jwks`,
     SENTINEL_MCP_HTTP_SCOPE: scope,
     SENTINEL_MCP_HTTP_OWNER_SUBJECT: ownerSubject,
+    SENTINEL_MCP_DATABASE_PATH: join(temporaryWorkspace(), 'synthetic-state.sqlite'),
   };
   const sign = async (overrides: JWTPayload = {}, kind?: 'invalid-signature' | 'missing-expiration') => {
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
