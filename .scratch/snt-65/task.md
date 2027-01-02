@@ -66,3 +66,14 @@ Dot verifies the published G1 record and gate before starting G2 (tickets 02 and
 - 2027-01-02: Verified the issue, first ready position, no blockers, free branch name and 2 active runs against the limit of 5; recorded the Claim and its scope.
 - 2027-01-02: Prepared and cross-checked the 89-row input, proposed the ownership and import map, recorded future storage and delivery obligations, and checked the unchanged local baseline. No open question blocks Specify.
 - 2027-01-02: Integrated and resolved only ticket 01 after both review rechecks and the full post-correction local gate. G2 waits for Dot's verification.
+
+## Forms specification delta after G1
+
+Dot read and verified published G1 `514b7b58a0b390618e9983782d7267c09459aee3`, checked parent `4b2cf2794b1a0e3bbf5a7b7da9228a0c02902fef` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`: 1/6 resolved, 249 unit/integration and 13 distribution checks, offline exact-context compile, and both reviewer rechecks closed. Those results remain the G1 record, not evidence for Forms. G2 did not start.
+
+- 2027-01-02 at 13:09:06 MSK (10:09:06 UTC), owner: «Можно перенести вот этот базовый механизм форм с валидаторами и использовать его там, где нужно».
+- 2027-01-02 at 13:09:20 MSK (10:09:20 UTC), owner: «Формы валидатора должны использоваться внутри сервиса.»
+
+The owner authorizes implementing the reusable, service-owned Forms engine in SNT-65, not adding public endpoints or moving actual storage or operation ownership into this Task. The [English delta](spec.md#owner-approved-forms-delta) and [additive T17/T18 trace](forms-source-trace.md) keep earlier requirements in effect outside the explicit expansion. The restricted source is recorded without its project identity in these public artifacts. SNT-13 is the first applicable production consumer; SNT-14 and later real input owners adopt it where needed. No card, existing ticket, production code, G1 evidence or earlier matrix row changes here. Stop after publication for Dot to read the delta; recut and all implementation remain held.
+
+One researcher read the pinned sources using `openai-codex/gpt-6.1-terra` at `medium`; one independent reviewer used `openai-codex/gpt-6.2-sol` at `xhigh` and confirmed closure of the named-partial, cancellation/failure, and import-edge clarifications. The initial local CLI lookup failure and successful authorized retry are in the hash-verified sanitized research receipt. Source and product tests were not run during Specify.
