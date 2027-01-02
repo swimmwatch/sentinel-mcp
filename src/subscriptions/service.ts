@@ -87,7 +87,7 @@ interface SaveContext {
   };
 }
 
-function validId(id: string): boolean {
+export function validSubscriptionId(id: unknown): id is string {
   return typeof id === 'string' && /^[\w-]{1,128}$/u.test(id);
 }
 
@@ -222,7 +222,7 @@ const saveForm = defineForm<SubscriptionInput, SaveContext, SubscriptionInput, S
     'generation',
   ],
   fields: {
-    id: required(validId),
+    id: required<string>(validSubscriptionId),
     name: required(validName),
     arguments: required(emptyArguments),
     url: required(validUrl),
@@ -253,7 +253,7 @@ const saveForm = defineForm<SubscriptionInput, SaveContext, SubscriptionInput, S
 
 const cancelForm = defineForm<CancellationInput, SaveContext, CancellationInput, Cancellation | null>({
   keys: ['id', 'generation'],
-  fields: { id: required(validId), generation: optional(validGeneration) },
+  fields: { id: required<string>(validSubscriptionId), generation: optional(validGeneration) },
   clean: {
     issues: [{ code: 'invalid' }, { code: 'conflict' }],
     run({ id, generation }, { context: { principal, read }, signal }) {
@@ -360,13 +360,43 @@ export function createSubscriptionService(
   return {
     principal,
     get(id: string): SubscriptionResult<Subscription | undefined> {
-      if (!validId(id)) return { kind: 'invalid' };
+      if (!validSubscriptionId(id)) return { kind: 'invalid' };
 
       return run((scope) => {
         const at = now();
         const row = scope.get(principal, id);
 
         return { kind: 'ok', value: persistObservation(scope, row, at) };
+      });
+    },
+    readSigningSecrets(id: string, name: string) {
+      if (!validSubscriptionId(id) || !validName(name)) return { kind: 'invalid' } as const;
+
+      return run<
+        | {
+            readonly generation: number;
+            readonly secret: string;
+            readonly previousSecret: string | undefined;
+            readonly observedAt: number;
+          }
+        | undefined
+      >((scope) => {
+        const at = now();
+        if (!validTime(at)) return { kind: 'operational-failure' };
+
+        const row = scope.get(principal, id);
+        if (row?.name !== name) return { kind: 'ok', value: undefined };
+
+        const current = persistObservation(scope, row, at);
+        if (!current) return { kind: 'ok', value: undefined };
+
+        const { generation, secret } = current;
+        const previousSecret = current.previousSecret?.secret;
+        if (!validSecret(secret) || (previousSecret !== undefined && !validSecret(previousSecret))) {
+          return { kind: 'operational-failure' };
+        }
+
+        return { kind: 'ok', value: { generation, secret, previousSecret, observedAt: at } };
       });
     },
     listActive(name: string): SubscriptionResult<readonly Subscription[]> {

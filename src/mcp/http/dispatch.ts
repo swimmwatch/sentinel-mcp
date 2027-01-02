@@ -3,9 +3,12 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   type AuthInfo,
   createMcpHandler,
+  fromJsonSchema,
   INTERNAL_ERROR,
+  INVALID_PARAMS,
   isJSONRPCErrorResponse,
   McpServer,
+  ProtocolError,
   ProtocolErrorCode,
   requireBearerAuth,
   SUPPORTED_PROTOCOL_VERSIONS,
@@ -13,6 +16,7 @@ import {
 import type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import type { Log } from '#src/diagnostics/logger';
+import type { RecordTestEventResult, TestEventRecorder } from '#src/events/record-test-event';
 import type { Release } from '#src/lifecycle/resources';
 import type { HttpMcpDispatch } from '#src/mcp/http/admission';
 import { createHttpEvents, publicEventsError } from '#src/mcp/http/events';
@@ -165,12 +169,80 @@ function issuedAfterCutoff(issuedAt: number | undefined, cutoff: number): boolea
   return Number.isSafeInteger(issuedSecond) && issuedSecond > cutoff && issuedSecond <= nowSecond;
 }
 
+const testToolName = 'server_test';
+const recordingRefusals = {
+  'rate-limited': 'Test Event rate limit reached.',
+  cancelled: 'Test Event recording was cancelled.',
+  not_committed: 'Test Event was not recorded.',
+  unknown: 'Test Event recording could not be confirmed.',
+  unavailable: 'Test Event storage is unavailable.',
+  'operational-failure': 'Test Event recording failed.',
+} satisfies Record<Exclude<RecordTestEventResult['kind'], 'ok'>, string>;
+
+/** Prepare registration for the admitted HTTP MCP server. This does not create a request handler. */
+export function prepareTestEventTool(recorder: TestEventRecorder, log: Log) {
+  const emptyArguments = { type: 'object', additionalProperties: false, properties: {} } as const;
+  const inputSchema = fromJsonSchema(emptyArguments);
+  const callSchema = fromJsonSchema({
+    type: 'object',
+    additionalProperties: false,
+    properties: { name: { const: testToolName }, arguments: emptyArguments, _meta: { type: 'object' } },
+    required: ['name'],
+  });
+  const outputSchema = fromJsonSchema({
+    type: 'object',
+    additionalProperties: false,
+    properties: { eventId: { type: 'string' } },
+    required: ['eventId'],
+  });
+
+  return (server: McpServer): void => {
+    server.server.use('tools/call', async (request, context, next) => {
+      if (request.params?.name !== testToolName) return next(request, context);
+
+      const { inputResponses, droppedInputResponseKeys, requestState } = context.mcpReq;
+      if (
+        inputResponses !== undefined ||
+        droppedInputResponseKeys !== undefined ||
+        requestState() !== undefined
+      ) {
+        throw new ProtocolError(INVALID_PARAMS, 'Unexpected test Event request state');
+      }
+
+      // Check the DTO before SDK tool validation can normalize arguments or return detailed diagnostics.
+      const decoded = await callSchema['~standard'].validate(request.params);
+      if (decoded.issues) throw new ProtocolError(INVALID_PARAMS, 'Invalid test Event parameters');
+
+      return next(request, context);
+    });
+    server.registerTool(
+      testToolName,
+      { description: 'Record a test Event.', inputSchema, outputSchema },
+      (_args, { mcpReq }) => {
+        let recorded: RecordTestEventResult;
+        try {
+          recorded = recorder.record(mcpReq.signal);
+        } catch {
+          // The SDK exposes thrown tool messages in a result, outside JSON-RPC error redaction.
+          recorded = { kind: 'operational-failure' };
+        }
+        if (recorded.kind === 'ok') return { content: [], structuredContent: { eventId: recorded.eventId } };
+
+        if (recorded.kind !== 'cancelled' && recorded.kind !== 'rate-limited') reportMcpError(log, true);
+
+        return { isError: true, content: [{ type: 'text', text: recordingRefusals[recorded.kind] }] };
+      },
+    );
+  };
+}
+
 /** Prepare the protected, stateless MCP dispatcher and its scoped close operation. */
 export function createHttpMcp(
   { issuer, jwksUrl, ownerSubject, resource, scope }: HttpConfiguration,
   log: Log,
   readAccessCutoff: () => number | null,
   webhookStore: WebhookSubscriptionStore,
+  recorder: TestEventRecorder,
 ) {
   const lifetime = new AbortController();
   const keys = createRemoteJWKSet(new URL(jwksUrl), {
@@ -217,8 +289,18 @@ export function createHttpMcp(
   const logger = {};
   const identity = { ...mcpIdentity };
   const events = createHttpEvents(webhookStore, ownerSubject);
+  const registerTestEventTool = prepareTestEventTool(recorder, log);
   const handler = createMcpHandler(
-    () => new McpServer(identity, { ...events, logger, supportedProtocolVersions: [protocolVersion] }),
+    () => {
+      const server = new McpServer(identity, {
+        ...events,
+        logger,
+        supportedProtocolVersions: [protocolVersion],
+      });
+      registerTestEventTool(server);
+
+      return server;
+    },
     { legacy: 'reject', maxRequestBodySize, logger },
   );
   const handle = toNodeHandler(

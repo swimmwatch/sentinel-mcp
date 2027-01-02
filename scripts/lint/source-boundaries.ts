@@ -19,12 +19,12 @@ interface Target {
 const roles = new Map<string, Role>([
   [
     'src/cli',
-    { rank: 6, local: { 'src/command/run-command': 'value' }, external: { 'node:process': 'value' } },
+    { rank: 7, local: { 'src/command/run-command': 'value' }, external: { 'node:process': 'value' } },
   ],
   [
     'src/command/run-command',
     {
-      rank: 5,
+      rank: 6,
       local: {
         'src/bootstrap/run': 'value',
         'src/configuration/read': 'value',
@@ -39,10 +39,11 @@ const roles = new Map<string, Role>([
   [
     'src/bootstrap/run',
     {
-      rank: 4,
+      rank: 5,
       local: {
         'src/access/revoke-access': 'value',
         'src/diagnostics/logger': 'type',
+        'src/events/record-test-event': 'value',
         'src/lifecycle/resources': 'value',
         'src/mcp/http/run-http': 'value',
         'src/mcp/http/settings': 'type',
@@ -50,6 +51,7 @@ const roles = new Map<string, Role>([
         'src/mcp/stdio/run-stdio': 'value',
         'src/storage/subscription-database': 'value',
         'src/storage/subscription-operations': 'value',
+        'src/storage/test-event-operations': 'value',
         'src/subscriptions/service': 'value',
       },
     },
@@ -60,6 +62,7 @@ const roles = new Map<string, Role>([
       rank: 3,
       local: {
         'src/diagnostics/logger': 'type',
+        'src/events/record-test-event': 'type',
         'src/lifecycle/resources': 'value',
         'src/mcp/http/admission': 'value',
         'src/mcp/http/dispatch': 'value',
@@ -98,6 +101,7 @@ const roles = new Map<string, Role>([
       rank: 2,
       local: {
         'src/diagnostics/logger': 'type',
+        'src/events/record-test-event': 'type',
         'src/lifecycle/resources': 'type',
         'src/mcp/http/admission': 'type',
         'src/mcp/http/events': 'value',
@@ -117,6 +121,7 @@ const roles = new Map<string, Role>([
     'src/mcp/http/events',
     {
       rank: 1,
+      local: { 'src/events/test-event': 'value' },
       external: {
         '@modelcontextprotocol/server': 'value',
         '@modelcontextprotocol/server/ext/events': 'value',
@@ -131,6 +136,23 @@ const roles = new Map<string, Role>([
       external: { 'node:path': 'value' },
     },
   ],
+  [
+    'src/delivery/sign-test-event',
+    { rank: 1, local: { 'src/events/test-event': 'type' }, external: { 'node:crypto': 'value' } },
+  ],
+  [
+    'src/events/first-test-attempt',
+    {
+      rank: 3,
+      local: {
+        'src/delivery/sign-test-event': 'value',
+        'src/events/record-test-event': 'value',
+        'src/subscriptions/service': 'type',
+      },
+    },
+  ],
+  ['src/events/record-test-event', { rank: 1, local: { 'src/events/test-event': 'value' } }],
+  ['src/events/test-event', { rank: 0, external: { 'node:crypto': 'value' } }],
   ['src/forms/rules', { rank: 1, local: { 'src/forms/form': 'type' } }],
   [
     'src/mcp/http/admission',
@@ -197,6 +219,20 @@ const roles = new Map<string, Role>([
         'node:process': 'value',
         'node:sqlite': 'value',
         'node:util/types': 'value',
+      },
+    },
+  ],
+  [
+    'src/storage/test-event-operations',
+    {
+      rank: 4,
+      local: {
+        'src/events/first-test-attempt': 'type',
+        'src/events/record-test-event': 'type',
+        'src/storage/failure': 'value',
+        'src/storage/subscription-database': 'type',
+        'src/storage/subscription-operations': 'value',
+        'src/subscriptions/service': 'value',
       },
     },
   ],

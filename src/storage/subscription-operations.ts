@@ -44,6 +44,24 @@ function list(access: Access, principal: string, name: string): readonly Subscri
   return rows.map(subscriptionFrom);
 }
 
+/** Use the caller's owned scope, not the subscription repository's separate transaction. */
+export function activeSubscriptionGenerations(access: Access, principal: string, name: string, at: number) {
+  // Cancellation and revocation remove the lifetime. Eligibility does not read or refresh its delivery data.
+  const rows = access.all(
+    `SELECT id, generation, json(arguments_json) = '{}' AS empty_arguments FROM subscriptions
+    WHERE principal = ? AND name = ? AND expires_at > ? ORDER BY id`,
+    principal,
+    name,
+    at,
+  );
+
+  return rows.map(({ id, generation, empty_arguments }) => {
+    if (typeof id !== 'string' || id === '' || empty_arguments !== 1) return unusable();
+
+    return { id, generation: recordInteger(generation, 1) };
+  });
+}
+
 function save(access: Access, value: CleanedSave): number {
   const { id, principal, expiresAt, secret, previousSecret } = value;
   const previous = previousSecret?.secret ?? null;

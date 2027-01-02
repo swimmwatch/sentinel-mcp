@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync 
 import { basename, dirname, join, sep } from 'node:path';
 import process from 'node:process';
 import { createInterface, type Interface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import { text } from 'node:stream/consumers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -287,7 +288,7 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version } },
     },
   });
-  const listing = await eventRequest(ports.mcp, 'events/list', token);
+  const listing = await mcpRequest(ports.mcp, 'events/list', token);
   expect(listing.status).toBe(200);
   expect(readJsonRpc(listing.body)).toEqual({
     jsonrpc: '2.0',
@@ -316,7 +317,7 @@ test('a configured owner discovers the offline-installed HTTP package on the mod
       ],
     },
   });
-  const legacy = await eventRequest(ports.mcp, 'events/list', token, {}, { revision: '2025-06-18' });
+  const legacy = await mcpRequest(ports.mcp, 'events/list', token, {}, { revision: '2025-06-18' });
   expect(legacy.status).toBe(400);
   expect(readJsonRpc(legacy.body)).toMatchObject({ error: { code: -32022 } });
 
@@ -342,13 +343,16 @@ const subscribeParams = {
   delivery: { mode: 'webhook', url: syntheticDestination, secret: syntheticSecret },
 };
 const unsubscribeParams = { name: 'server.test', arguments: {}, delivery: { url: syntheticDestination } };
-const eventRequests = [
+const serverTest = { name: 'server_test', arguments: {} };
+const protectedRequests = [
   { method: 'events/list', params: {} },
   { method: 'events/subscribe', params: subscribeParams },
   { method: 'events/unsubscribe', params: unsubscribeParams },
+  { method: 'tools/list', params: {} },
+  { method: 'tools/call', params: serverTest },
 ];
 
-function eventRequest(
+function mcpRequest(
   port: number,
   method: string,
   token: string | undefined,
@@ -372,6 +376,91 @@ function eventRequest(
     ...(options.delivery !== undefined && { delivery: options.delivery }),
   });
 }
+
+function recordedEventId(body: string): string {
+  const response = readJsonRpc(body);
+  const result = response && typeof response === 'object' && 'result' in response ? response.result : null;
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !('structuredContent' in result) ||
+    ('isError' in result && result.isError === true)
+  ) {
+    throw new Error('Expected a complete test Event result');
+  }
+  const { structuredContent: output } = result;
+  if (!output || typeof output !== 'object') throw new Error('Expected structured test Event output');
+  const keys = Object.keys(output);
+  if (
+    keys.length !== 1 ||
+    !('eventId' in output) ||
+    typeof output.eventId !== 'string' ||
+    output.eventId === ''
+  ) {
+    throw new Error('Expected only the recorded Event ID as structured success');
+  }
+  return output.eventId;
+}
+
+test('the offline-installed owner can discover and record a test Event without subscribers', async () => {
+  const { env, ports, sign } = await startProvider();
+  const { child, stdout, stderr, finish } = await startHttp(env, ports);
+  const token = await sign();
+  const listing = await mcpRequest(ports.mcp, 'tools/list', token);
+  expect(listing.status).toBe(200);
+  expect(readJsonRpc(listing.body)).toMatchObject({
+    result: {
+      tools: [
+        {
+          name: 'server_test',
+          description: 'Record a test Event.',
+          inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+          outputSchema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { eventId: { type: 'string' } },
+            required: ['eventId'],
+          },
+        },
+      ],
+    },
+  });
+  const marker = 'synthetic-tool-field';
+  const malformedCalls = [
+    { ...serverTest, arguments: { [marker]: 1 } },
+    { ...serverTest, arguments: { ['__proto__']: {} } },
+    { ...serverTest, arguments: null },
+    { ...serverTest, arguments: [] },
+    { ...serverTest, arguments: false },
+    { ...serverTest, [marker]: 1 },
+    { ...serverTest, inputResponses: {} },
+    { ...serverTest, requestState: marker },
+  ];
+  for (const params of malformedCalls) {
+    const refused = await mcpRequest(ports.mcp, 'tools/call', token, params);
+    const invalidParams = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'MCP request rejected' } };
+    expect(refused.body.includes(marker)).toBe(false);
+    expect(readJsonRpc(refused.body)).toEqual(invalidParams);
+  }
+  const legacy = await mcpRequest(ports.mcp, 'tools/call', token, serverTest, { revision: '2025-06-18' });
+  expect(legacy.status).toBe(400);
+  expect(readJsonRpc(legacy.body)).toMatchObject({ error: { code: -32022 } });
+  const response = await mcpRequest(ports.mcp, 'tools/call', token, serverTest);
+  expect(response.status).toBe(200);
+  const eventId = recordedEventId(response.body);
+  expect(child.kill('SIGTERM')).toBe(true);
+  await finish();
+  expect(await stdout).toBe('');
+  const diagnostics = await stderr;
+  expect([token, marker].some((value) => diagnostics.includes(value))).toBe(false);
+
+  using database = new DatabaseSync(env.SENTINEL_MCP_DATABASE_PATH, { readOnly: true });
+  const events = database.prepare('SELECT event_id, name FROM events').all();
+  expect(events.length).toBe(1);
+  expect(events[0]?.event_id === eventId).toBe(true);
+  expect(events[0]?.name).toBe('server.test');
+  expect(database.prepare('SELECT count(*) AS total FROM first_attempts').get()?.total).toBe(0);
+});
 
 test('packaged HTTP distinguishes malformed Events input from a closed callback destination', async () => {
   const { env, ports, sign } = await startProvider();
@@ -402,20 +491,20 @@ test('packaged HTTP distinguishes malformed Events input from a closed callback 
   ];
   const invalidParams = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'MCP request rejected' } };
   for (const { params, label } of cases) {
-    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params);
+    const response = await mcpRequest(ports.mcp, 'events/subscribe', token, params);
     expect({ label, response: readJsonRpc(response.body) }).toEqual({ label, response: invalidParams });
   }
-  const unknownList = await eventRequest(ports.mcp, 'events/list', token, { [extra]: 1 });
-  const unknownTarget = await eventRequest(ports.mcp, 'events/unsubscribe', token, {
+  const unknownList = await mcpRequest(ports.mcp, 'events/list', token, { [extra]: 1 });
+  const unknownTarget = await mcpRequest(ports.mcp, 'events/unsubscribe', token, {
     ...unsubscribeParams,
     delivery: { ...unsubscribeParams.delivery, [extra]: null },
   });
   for (const { body } of [unknownList, unknownTarget]) {
     expect(readJsonRpc(body)).toEqual(invalidParams);
   }
-  const closed = await eventRequest(ports.mcp, 'events/subscribe', token, subscribeParams);
-  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams);
-  const absentArguments = await eventRequest(ports.mcp, 'events/subscribe', token, {
+  const closed = await mcpRequest(ports.mcp, 'events/subscribe', token, subscribeParams);
+  const ended = await mcpRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams);
+  const absentArguments = await mcpRequest(ports.mcp, 'events/subscribe', token, {
     name: subscribeParams.name,
     delivery: subscribeParams.delivery,
     ttlMs: null,
@@ -428,7 +517,7 @@ test('packaged HTTP distinguishes malformed Events input from a closed callback 
     });
   }
   for (const method of ['events/poll', 'events/stream']) {
-    const disabled = await eventRequest(ports.mcp, method, token, { name: 'server.test' });
+    const disabled = await mcpRequest(ports.mcp, method, token, { name: 'server.test' });
     expect(disabled.headers['content-type']).toBe('application/json');
     expect(readJsonRpc(disabled.body)).toMatchObject({ error: { code: -32601 } });
   }
@@ -472,7 +561,7 @@ test('packaged Events accepts explicit no-replay and string transport metadata w
     { label: 'unknown metadata', params: subscribeParams, metadata: { unknown: marker }, code: -32602 },
   ];
   for (const { label, params, metadata: trace, code } of cases) {
-    const response = await eventRequest(ports.mcp, 'events/subscribe', token, params, {
+    const response = await mcpRequest(ports.mcp, 'events/subscribe', token, params, {
       ...(trace !== undefined && { metadata: trace }),
     });
     expect.soft({ label, response: readJsonRpc(response.body) }).toEqual({
@@ -480,10 +569,10 @@ test('packaged Events accepts explicit no-replay and string transport metadata w
       response: { jsonrpc: '2.0', id: 1, error: { code, message: 'MCP request rejected' } },
     });
   }
-  const listed = await eventRequest(ports.mcp, 'events/list', token, {}, { metadata });
+  const listed = await mcpRequest(ports.mcp, 'events/list', token, {}, { metadata });
   expect.soft(readJsonRpc(listed.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
   expect(listed.body.includes(marker)).toBe(false);
-  const ended = await eventRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams, { metadata });
+  const ended = await mcpRequest(ports.mcp, 'events/unsubscribe', token, unsubscribeParams, { metadata });
   expect(readJsonRpc(ended.body)).toEqual({
     jsonrpc: '2.0',
     id: 1,
@@ -494,7 +583,7 @@ test('packaged Events accepts explicit no-replay and string transport metadata w
   expect((await stderr).includes(marker)).toBe(false);
 });
 
-test('the offline-installed owner gate denies every Events operation before reading the body', async () => {
+test('the offline-installed owner gate denies Events and tools before reading the body or recording', async () => {
   const { env, ports, sign } = await startProvider();
   const { child, finish } = await startHttp(env, ports);
   const credentials = [
@@ -503,19 +592,21 @@ test('the offline-installed owner gate denies every Events operation before read
     { token: await sign({ exp: 1 }), status: 401 },
     { token: await sign({ scope: 'synthetic-foreign-scope' }), status: 403 },
   ];
-  for (const { method, params } of eventRequests) {
+  for (const { method, params } of protectedRequests) {
     for (const { token, status } of credentials) {
-      const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+      const response = await mcpRequest(ports.mcp, method, token, params, { delivery: 'continue' });
       expect(response).toMatchObject({ status, informational: [], body: '' });
     }
   }
   expect(child.kill('SIGTERM')).toBe(true);
   await finish();
+  using database = new DatabaseSync(env.SENTINEL_MCP_DATABASE_PATH, { readOnly: true });
+  expect(database.prepare('SELECT count(*) AS total FROM events').get()?.total).toBe(0);
 });
 
 // Windows terminates the child instead of delivering the graceful SIGTERM stop request.
 test.skipIf(process.platform === 'win32')(
-  'revocation protects installed Events while allowing proven later issuance and public metadata',
+  'revocation protects installed Events and tools while allowing proven later issuance and public metadata',
   async () => {
     const { env, ports, sign } = await startProvider();
     const cutoff = 1_577_836_800;
@@ -524,8 +615,8 @@ test.skipIf(process.platform === 'win32')(
     const missingIssuance = await sign();
     const invalidIssuance = await sign({ iat: String(cutoff + 1) } as unknown as JWTPayload);
     const before = await startHttp(env, ports);
-    expect((await eventRequest(ports.mcp, 'events/list', earlier)).status).toBe(200);
-    expect((await eventRequest(ports.mcp, 'events/list', missingIssuance)).status).toBe(200);
+    expect((await mcpRequest(ports.mcp, 'events/list', earlier)).status).toBe(200);
+    expect((await mcpRequest(ports.mcp, 'events/list', missingIssuance)).status).toBe(200);
     const metadata = { path: '/.well-known/oauth-protected-resource/mcp' };
     const beforeMetadata = await exchange(ports.mcp, metadata);
     expect(beforeMetadata.status).toBe(200);
@@ -544,9 +635,9 @@ test.skipIf(process.platform === 'win32')(
     expect(JSON.parse(stopped.stderr) as unknown).toMatchObject({ event: 'cli.revocation.committed' });
 
     const after = await startHttp(env, ports);
-    for (const { method, params } of eventRequests) {
+    for (const { method, params } of protectedRequests) {
       for (const token of [earlier, sameSecond, missingIssuance, invalidIssuance]) {
-        const response = await eventRequest(ports.mcp, method, token, params, { delivery: 'continue' });
+        const response = await mcpRequest(ports.mcp, method, token, params, { delivery: 'continue' });
         expect(response).toMatchObject({ status: 401, informational: [], body: '' });
       }
     }
@@ -554,14 +645,21 @@ test.skipIf(process.platform === 'win32')(
     const discovery = await discover(ports.mcp, later);
     expect(discovery.status).toBe(200);
     expect(readJsonRpc(discovery.body)).toMatchObject({ result: { capabilities: { events: {} } } });
-    const list = await eventRequest(ports.mcp, 'events/list', later);
+    const list = await mcpRequest(ports.mcp, 'events/list', later);
     expect(list.status).toBe(200);
     expect(readJsonRpc(list.body)).toMatchObject({ result: { events: [{ name: 'server.test' }] } });
+    const recorded = await mcpRequest(ports.mcp, 'tools/call', later, serverTest);
+    expect(recorded.status).toBe(200);
+    const eventId = recordedEventId(recorded.body);
     const afterMetadata = await exchange(ports.mcp, metadata);
     expect(afterMetadata.status).toBe(200);
     expect(afterMetadata.body === beforeMetadata.body).toBe(true);
     expect(after.child.kill('SIGTERM')).toBe(true);
     expect(await after.finish()).toEqual([0, null]);
+    using database = new DatabaseSync(env.SENTINEL_MCP_DATABASE_PATH, { readOnly: true });
+    const events = database.prepare('SELECT event_id FROM events').all();
+    expect(events.length).toBe(1);
+    expect(events[0]?.event_id === eventId).toBe(true);
   },
 );
 
@@ -726,9 +824,10 @@ test('the installed command rejects an invalid setting without repeating its val
   });
 });
 
-test('modern discovery and Events listing use the installed stdio registry', async () => {
+test('modern installed stdio keeps an empty Events registry and has no tools', async () => {
   const listRequest = { ...discoverRequest, id: 1, method: 'events/list' };
-  const { child, finish } = await startServer({}, [discoverRequest, listRequest]);
+  const listTools = { ...discoverRequest, id: 2, method: 'tools/list' };
+  const { child, finish } = await startServer({}, [discoverRequest, listRequest, listTools]);
   child.stdin.end();
 
   const { messages } = await finish();
@@ -745,5 +844,6 @@ test('modern discovery and Events listing use the installed stdio registry', asy
       },
     },
     { jsonrpc: '2.0', id: listRequest.id, result: { events: [] } },
+    { jsonrpc: '2.0', id: listTools.id, error: { code: -32601 } },
   ]);
 });

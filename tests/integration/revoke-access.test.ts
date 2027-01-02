@@ -455,7 +455,14 @@ test('a missing selected store is refused without creating any files', async () 
 
 test.each([
   ['damaged bytes', null],
-  ['supported prior schema', 'DROP TABLE subscription_state; PRAGMA user_version = 1'],
+  [
+    'supported v1 schema',
+    'DROP TABLE first_attempts; DROP TABLE events; DROP TABLE event_state; DROP TABLE subscription_state; PRAGMA user_version = 1',
+  ],
+  [
+    'supported v2 schema',
+    'DROP TABLE first_attempts; DROP TABLE events; DROP TABLE event_state; PRAGMA user_version = 2',
+  ],
   ['unsupported future schema', 'PRAGMA user_version = 91'],
   [
     'unusable cutoff',
