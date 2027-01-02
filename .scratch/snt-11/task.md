@@ -66,7 +66,7 @@ Source: [specification as corrected](spec.md); the prior division was based on `
 - **Group 3 — [04: Verify Sentinel's application integration](issues/04-vpn-failure-proof.md#group-3-integration-readback).** Resolved. Stories 7–14 and 16: resolved Sentinel configuration and bounded lifecycle integration, with ordinary readiness distinct from unverified fail-closed behavior.
 - **Group 4 — [05: Document the restricted setup](issues/05-guarded-operations-guide.md#whole-task-correction-acceptance).** Resolved after the current-base correction and both rechecks. Stories 15–16: pinned build, application start/stop, verification and evidence traceability; live operation remains SNT-12.
 
-Current implementation progress: **5/5**. The current-base image and bounded application evidence were refreshed. The separate product check and hosted CI remain pending; live protection, safe replacement and deployment readiness remain with SNT-12.
+Current implementation progress: **5/5**. The current-base image and bounded application evidence were refreshed, and the separate installed-package stdio check passed. Hosted CI remains pending; live protection, safe replacement and deployment readiness remain with SNT-12.
 
 ## Group 1 implementation: 1/5 resolved
 
@@ -92,6 +92,20 @@ Current implementation progress: **5/5**. The current-base image and bounded app
 - The [focus correction](issues/01-pinned-stdio-image.md#current-base-build-context-and-stdio-receipt) added only the three required first-party paths to the build allowlist. Checked integration `ba529b5b4c79e0e16830dfdb6115d76e0c33f3e2` on `main` `1d79d38b90bde444d66f78045da18e0969e44485`; [03](issues/03-guarded-core-start.md#current-base-image-and-reference-verification) records the verified current manifest and no-network stdio results. [04](issues/04-vpn-failure-proof.md#current-base-offline-verification) authenticates the refreshed evidence before its static model check. No earlier receipt is credited against changed inputs.
 - The integrated offline model and `npm run check` exited `0` (249 unit/integration and 11 distribution tests). Both prior reviewers closed the remaining Major, as recorded in [05](issues/05-guarded-operations-guide.md#whole-task-correction-acceptance). The separate product check, PR, merge and deployment were not started. The SNT-12 live and deployment gate remains pending.
 
+## Separate product check: installed stdio package
+
+- **Base and inputs:** `main` `1d79d38b90bde444d66f78045da18e0969e44485`, candidate `2549d78886a8355f8ef9cd88ec4c4f2cbf022834`, checked integration `ba529b5b4c79e0e16830dfdb6115d76e0c33f3e2`. This candidate changed only records after that integration. Verified the pinned 36-entry [image receipt](issues/03-guarded-core-start.md#current-base-image-and-reference-verification), all 17 build inputs, unchanged Compose and exact local Linux amd64 reference `sentinel-mcp@sha256:580d7da147075630b073e2a1de1584abf803fa06dcc7fa0301cdfafead0e2ddf` (`0`). The prior no-network image observation applies to those inputs; no duplicate container build or run.
+- **Fresh installed-product steps:** built the package, packed the compiled output and metadata, and installed it in a new disposable standalone project with offline npm and install scripts disabled (`0` each). Archive SHA-256 `c987240fc8cc64fb0308faf4ee1f3eaef562fb3534ff4ff6f4a4f3294a3aa525`; all eight installed runtime entries matched the project lock, including integrity (`0`). Ran the installed command in default stdio mode with synthetic input and a minimal environment, not the repository build output.
+
+| Check | Expected | Observed |
+| --- | --- | --- |
+| SDK client and raw modern discovery | Installed command connects and answers MCP; identity/version match; only implemented capabilities | SDK connected and pinged, then closed. SDK and raw discovery reported `sentinel-mcp` `0.0.0`; Events advertised, `events/list` empty, no tools advertised and `tools/list` returned `-32601`. The separate version command exited `0`. |
+| Stdio and lifecycle | Protocol-only stdout; redacted diagnostics; EOF and `SIGTERM` end cleanly | EOF exited `0` with three JSON-RPC responses. `SIGTERM` with input still open exited `0` with one JSON-RPC response. Both showed the expected stop reason and allowlisted diagnostics. The synthetic malformed input marker did not appear in either stream. |
+| Ordinary refusals | Unknown argument exits `2`, invalid log level exits `1`; no input values echoed | Actual `2` and `1`, respectively, empty stdout and only the expected diagnostic fields. Neither stream contained the marker. |
+
+- **Attempts and evidence:** the first local wrapper exited `1` because its empty child `PATH` left the installed command's shebang unable to find Node (`127`); an explicit minimal `PATH` resolved it (`0`). The second wrapper exited `1` after clean EOF because it assumed JSON-RPC response order. The corrected wrapper matched each response by ID and exited `0` on the same installed package; no product inputs changed between attempts. Sanitized commands, expected/actual output summaries, exits and failures are retained in `.local/qa/snt-11/` with verified SHA-256 manifest `f19139ca09642202ba313c16903ad5793220ef7097a5f69ae02e64f9fbbb2ff3` for this attempt.
+- **Cleanup and limits:** all checked children exited or were reaped. Removed the owned installation, tarball, temporary npm settings and generated build output, and verified their absence (`0`). No listeners, shared service, HTTP activation, external target, credential, real provider or VPN was used. This is the Linux installed stdio product check, not an observation of live guarded service order, fail-closed behavior or replacement. Live provider and deployment compatibility remain unverified in SNT-12. Hosted CI is pending; no PR, merge or deployment in this step.
+
 ## Comments
 
 - 2027-01-01 20:40:30 UTC: The owner authorized taking the entire ready queue in automatic mode.
@@ -106,3 +120,4 @@ Current implementation progress: **5/5**. The current-base image and bounded app
 - 2027-01-01 UTC: Closed 04 after the corrected offline procedure, required local check and both rechecks. Progress is 4/5; stopped before Group 4.
 - 2027-01-02 UTC: Published reviewed 05 documentation and recorded the whole-Task image blocker on current `main`. Progress remains 4/5; stopped before the separate product check.
 - 2027-01-02 UTC: Closed the current-base image finding after the bounded repair and both rechecks. Implementation is 5/5. Stopped before the separate product check.
+- 2027-01-02 UTC: Passed the separate offline installed-package stdio check and retained the authenticated current image evidence. Published this record only; stopped before PR or merge.
