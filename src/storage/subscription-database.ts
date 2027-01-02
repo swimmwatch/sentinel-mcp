@@ -121,7 +121,8 @@ type Synchronous<T> = T & (Extract<T, PromiseLike<unknown>> extends never ? unkn
 function createWriteScope(database: DatabaseSync) {
   let active = true;
   const connection = () => {
-    if (!active) throw new StorageError('storage_write_failed');
+    // SQLite can end the transaction itself on a write error, even if the callback catches it.
+    if (!active || !database.isTransaction) throw new StorageError('storage_write_failed');
 
     return database;
   };

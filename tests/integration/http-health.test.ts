@@ -410,6 +410,33 @@ test.each(['COMMIT', 'SAVEPOINT fixture'])('the database owns transaction contro
   }
 });
 
+test('the store refuses further SQL after SQLite rolls back the transaction', () => {
+  const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
+  const store = openSubscriptionDatabase(path);
+  try {
+    store.write((access) => {
+      access.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1)');
+    });
+    expect(() =>
+      store.write((access) => {
+        access.exec('INSERT INTO fixture VALUES (2)');
+        expect(() => access.exec('INSERT OR ROLLBACK INTO fixture VALUES (1)')).toThrow();
+        expect(() => access.exec('INSERT INTO fixture VALUES (3)')).toThrow('storage_write_failed');
+      }),
+    ).toThrow('storage_write_failed');
+    expect(store.isReady()).toBe(false);
+  } finally {
+    store.close();
+  }
+
+  const reopened = openSubscriptionDatabase(path);
+  try {
+    expect(reopened.write((access) => access.all('SELECT id FROM fixture'))).toEqual([{ id: 1 }]);
+  } finally {
+    reopened.close();
+  }
+});
+
 test('the store refuses a declared asynchronous write before invoking it', () => {
   const store = openSubscriptionDatabase(join(temporaryWorkspace(), 'synthetic-state.sqlite'));
   let invoked = false;
