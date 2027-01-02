@@ -1,0 +1,49 @@
+# SNT-65: Module boundaries and storage contracts
+
+**Status:** claimed
+**Mode:** automatic
+**Route:** larger Task
+**Card:** [SNT-65 #65 — Архитектурная основа: границы модулей и контракты хранения](https://github.com/swimmwatch/sentinel-mcp/issues/65)
+**Branch:** `task-snt-65`
+**Base:** `origin/main` at `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`
+
+## Claim facts and decisions
+
+- The owner's direction of 2027-01-02 at 08:57:53 UTC combines all DSL-61 and DSL-54 provisions as adapted to Sentinel, puts this Task first among ready cards, and starts it before other Tasks are adapted. The Claim uses the owner's explicit `automatic` selection.
+- The approved [workflow](../../WORKFLOW.md#route-larger-task), [project rules](../../AGENTS.md), [claim commands](../../docs/agents/workflow/commands.md#claim), and [board rules](../../docs/agents/workflow/board.md) apply. The clean main copy was checked and fast-forwarded as needed; the new Task worktree was entered at the verified base. The existing locked tools were installed offline with lifecycle scripts disabled; manifests and locks did not change.
+- Before the claim the card was open, first in `Очередь` and first ready, with no blockers or additional start condition. The remote branch check returned exit 2, the local branch name was free, and active runs were SNT-12 and SNT-13 (2 of 5, no pair).
+- The issue body reported `updatedAt: 2027-01-02T09:10:41Z`; SHA-256 of the UTF-8 body is `5ffd483136cf8e70189c04ae48a37e3a94a957e6d82eeb064e7113ff9e6a9555`. There were no issue comments at the read. The body contains four acceptance criteria and 89 verified distinct matrix entries: A01–A44 and T01–T45. The criteria cover the module layout and lint-enforced directions, unchanged behavior through typed boundaries and contract checks, complete matrix dispositions and owners, and aligned documentation and transition evidence.
+- SNT-13 finishes only its existing G1. Its G2 remains on hold until the architecture lands; SNT-13 then adapts its own branch and repeats its affected checks. The live acceptance remains with SNT-12. This Task changes no other card, worktree or branch.
+
+## Authoritative inputs
+
+- [DSL-61 issue #85](https://github.com/swimmwatch/dsh-learn/issues/85), [canonical task record](https://github.com/swimmwatch/dsh-learn/blob/88fe0db79fbf04bb8c7aef9af4c92f9a84783407/.scratch/dsh-learn-roadmap/issues/61-code-structure.md), [PR 91](https://github.com/swimmwatch/dsh-learn/pull/91), [architecture](https://github.com/swimmwatch/dsh-learn/blob/88fe0db79fbf04bb8c7aef9af4c92f9a84783407/docs/ARCHITECTURE.md), and [later refactoring checklist cited by the card](https://github.com/swimmwatch/dsh-learn/blob/d933646f75edd2783e272a75e86e4f6bef177c0c/docs/agents/refactoring-checklist.md).
+- [DSL-54 issue #14](https://github.com/swimmwatch/dsh-learn/issues/14), [canonical task record](https://github.com/swimmwatch/dsh-learn/blob/062eaabd0694d6f103e7a891ae6a64bc7aec12b6/.scratch/dsh-learn-roadmap/issues/54-safe-storage.md), [PR 92](https://github.com/swimmwatch/dsh-learn/pull/92), [specification](https://github.com/swimmwatch/dsh-learn/blob/062eaabd0694d6f103e7a891ae6a64bc7aec12b6/.scratch/dsh-learn-roadmap-54/spec.md), [adaptation register](https://github.com/swimmwatch/dsh-learn/blob/062eaabd0694d6f103e7a891ae6a64bc7aec12b6/.scratch/dsh-learn-roadmap-54/map.md#adaptation-register), and [T01–T45](https://github.com/swimmwatch/dsh-learn/tree/062eaabd0694d6f103e7a891ae6a64bc7aec12b6/.scratch/dsh-learn-roadmap-54/issues).
+- Sentinel references at the claim base: [engineering import contracts](../../docs/engineering/imports.md), [lint](../../eslint.config.js), [roadmap owners](../../docs/roadmap.md#who-owns-what), [technical design](../../docs/technical-design.md#4-data), [event queue decision](../../docs/adr/0004-send-events-from-our-own-queue.md), [HTTP transport](../../src/http.ts), [resource lifecycle](../../src/resources.ts), and [test traceability](../../docs/engineering/test-traceability.md). The card's source references and matrix are inputs, not evidence that the planned checks have passed.
+
+## Frozen scope
+
+- Organize existing code by actual responsibility, with one composition point and explicit typed service/storage and transport boundaries where there are real responsibilities. Preserve observable product behavior and public contracts. Change only the applicable engineering docs, contracts, CI checks and synthetic local own-product tests. No speculative layer, storage implementation or new runtime capability.
+- No new features, watcher execution, network probing, real secrets, account access, external service use, new or changed dependencies, or deployment. The GitHub operations required for Claim are workflow operations, not product access or testing. Access preflight is not applicable: architecture needs nothing from `.local/access`; do not open it or run its check script.
+- SQLite ownership, native transactions, recovery and private-copy checks stay with the first storage consumer, SNT-13. Post-commit publishing, delivery and retries stay with SNT-14 and SNT-15. Other deferred and non-applicable provisions stay as dispositions in the matrix, not product work here.
+
+## Model selections
+
+| Work | Provider | Model | Reasoning effort | Evidence |
+| --- | --- | --- | --- | --- |
+| Ordinary | `openai-codex` | `gpt-6.2-sol` | `high` | Confirmed selection; catalog checked |
+| Complex | `openai-codex` | `gpt-6.2-sol` | `xhigh` | Catalog checked; select before Prepare |
+| Implementer | `openai-codex` | `gpt-6.2-sol` | `high` | Catalog checked; request on each call |
+| Researcher | `openai-codex` | `gpt-6.1-terra` | `medium` | Catalog checked; request on each call |
+| Reviewer | `openai-codex` | `gpt-6.2-sol` | `xhigh` | Catalog checked; request on each call |
+| Simple | `openai-codex` | `gpt-6-luna` | `low` | Catalog checked; request on each call |
+
+Pass `provider`, `model`, and `reasoning_effort` together on every subagent call. No subagent was started at Claim.
+
+## Next step
+
+[Prepare](../../docs/agents/workflow/steps.md#prepare), complex, is not started. At Prepare, capture the complete source matrix (all 89 rows, with references and applicability, reason, check, and owner) as a required input in this Task's own `.scratch/snt-65/` artifacts, not in product code. Account for all rows against the pinned sources and Sentinel before Specify. No open owner decision blocks Claim.
+
+## Comments
+
+- 2027-01-02: Verified the issue, first ready position, no blockers, free branch name and 2 active runs against the limit of 5; recorded the Claim and its scope.
