@@ -1,8 +1,8 @@
 import type { Writable } from 'node:stream';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { createEvents } from '#src/events';
 import type { Log } from '#src/logger';
-import { serve } from '#src/server';
+import { serve } from '#src/mcp/stdio/connection';
+import { createEvents } from '#src/mcp/stdio/events';
 
 export interface StdioStreams {
   readonly stdin: NodeJS.ReadStream;

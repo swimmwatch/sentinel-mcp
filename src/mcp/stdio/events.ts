@@ -1,10 +1,7 @@
 import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 import type { Log } from '#src/logger';
 
-/**
- * Create the registry of event types. One instance serves every connection and transport,
- * so a watcher publishes an event once and each matching subscription receives it.
- */
+/** Create the empty Events registry for the stdio adapter. */
 export function createEvents(log: Log): EventsExtension {
   return new EventsExtension({
     // Messages can quote event payloads, so only the error type is logged.
