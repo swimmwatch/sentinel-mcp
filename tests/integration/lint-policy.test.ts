@@ -151,6 +151,16 @@ test.each([
     "export { createHttpMcp } from '#src/mcp/http/./dispatch';\n",
   ],
   [
+    'a package alias capture ending in .js for a different module',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/admission.js';\n",
+  ],
+  [
+    'a package alias capture ending in .ts for a different module',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/admission.ts';\n",
+  ],
+  [
     'a nested stdio crossing',
     'src/mcp/stdio/internal/probe.ts',
     "export { createHttpMcp } from '../../http/dispatch.js';\n",

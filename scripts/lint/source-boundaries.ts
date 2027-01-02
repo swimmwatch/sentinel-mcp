@@ -146,21 +146,27 @@ const toolingAliases = new Map([
   ['#scripts/', 'scripts'],
 ]);
 
-function modulePath(path: string): string {
+function withoutFileExtension(path: string): string {
   return path.replace(/\.(?:js|ts)$/u, '');
 }
 
 function classifyTarget(importer: string, specifier: string): Target {
   if (specifier.startsWith('#src/')) {
-    return { kind: 'local', path: modulePath(posix.join('src', specifier.slice('#src/'.length))) };
+    // The package mapping appends the file extension; a suffix in the capture is part of the basename.
+    const capture = specifier.slice('#src/'.length);
+    return { kind: 'local', path: posix.join('src', capture) };
   }
   for (const [prefix, directory] of toolingAliases) {
     if (specifier.startsWith(prefix)) {
-      return { kind: 'tooling', path: modulePath(posix.join(directory, specifier.slice(prefix.length))) };
+      const capture = specifier.slice(prefix.length);
+      const normalizedPath = posix.join(directory, capture);
+      return { kind: 'tooling', path: withoutFileExtension(normalizedPath) };
     }
   }
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
-    return { kind: 'local', path: modulePath(posix.join(posix.dirname(importer), specifier)) };
+    const importerDirectory = posix.dirname(importer);
+    const normalizedPath = posix.join(importerDirectory, specifier);
+    return { kind: 'local', path: withoutFileExtension(normalizedPath) };
   }
   return { kind: 'external', path: specifier };
 }
@@ -186,7 +192,9 @@ export const sourceBoundaries: Rule.RuleModule = {
     },
   },
   create(context) {
-    const importer = modulePath(relative(context.cwd, context.physicalFilename).replaceAll('\\', '/'));
+    const relativeFilename = relative(context.cwd, context.physicalFilename);
+    const normalizedFilename = relativeFilename.replaceAll('\\', '/');
+    const importer = withoutFileExtension(normalizedFilename);
 
     function check(node: Rule.Node, source: unknown, typeOnly: boolean): void {
       if (typeof source !== 'object' || source === null || !('value' in source)) return;
