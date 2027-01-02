@@ -1,10 +1,12 @@
 # SNT-11: Run the core in a fail-closed VPN container
 
-**Status:** claimed
+**Status:** resolved
 **Mode:** automatic
 **Card:** [SNT-11](https://github.com/swimmwatch/sentinel-mcp/issues/11)
 **Blocked by:** none
 **Starts when:** none
+
+This status takes effect on `main` only after the closing pull request is merged. It does not record deployment acceptance.
 
 ## Owner correction (2027-01-02 02:04:01 MSK)
 
@@ -105,6 +107,12 @@ Current implementation progress: **5/5**. The current-base image and bounded app
 
 - **Attempts and evidence:** the first local wrapper exited `1` because its empty child `PATH` left the installed command's shebang unable to find Node (`127`); an explicit minimal `PATH` resolved it (`0`). The second wrapper exited `1` after clean EOF because it assumed JSON-RPC response order. The corrected wrapper matched each response by ID and exited `0` on the same installed package; no product inputs changed between attempts. Sanitized commands, expected/actual output summaries, exits and failures are retained in `.local/qa/snt-11/` with verified SHA-256 manifest `f19139ca09642202ba313c16903ad5793220ef7097a5f69ae02e64f9fbbb2ff3` for this attempt.
 - **Cleanup and limits:** all checked children exited or were reaped. Removed the owned installation, tarball, temporary npm settings and generated build output, and verified their absence (`0`). No listeners, shared service, HTTP activation, external target, credential, real provider or VPN was used. This is the Linux installed stdio product check, not an observation of live guarded service order, fail-closed behavior or replacement. Live provider and deployment compatibility remain unverified in SNT-12. Hosted CI is pending; no PR, merge or deployment in this step.
+
+## Closing pull request handoff
+
+- **Base and local evidence:** verified `main` at `1d79d38b90bde444d66f78045da18e0969e44485` and the candidate before this record at `99e154cdc852a163fc66a66323bf73e212879184`. The only change since the installed-package receipt is the [verification attribution in the design](../../docs/technical-design.md#11-installation). `npm run check` on that change exited `0` (249 unit/integration and 11 distribution tests); the link, one-line diff and independent scope readback passed. The installed package, image build inputs and application declaration are unchanged, so the separate product check was not repeated. The final record adds no product changes. Hosted CI results belong to the pull request.
+- **Reconciliation:** full board snapshot: 50 cards, 47 open including this Task, 46 other eligible cards checked, no unchecked cards and no card corrections. The one-line design clarification makes explicit that application integration is the SNT-11 result and the [live verification and deployment gate](../../docs/technical-design.md#13-what-has-to-be-proven-live) belongs to SNT-12. Independent readback confirmed unchanged protection requirements and no need to repeat the board comparison.
+- **Review and limits:** all five tickets are resolved; both whole-Task reviewers closed the final Major after rechecking the exact image inputs and application evidence. Earlier minor notes remain nonblocking: a historical checklist item, the retired stand README and the broader toolchain summary. Static declarations and no-network stdio observations do not prove live provider compatibility, fail-closed behavior or safe network replacement. No deployment, release, or merge is part of this step.
 
 ## Comments
 
