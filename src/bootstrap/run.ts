@@ -1,5 +1,6 @@
 import { revokeAccess } from '#src/access/revoke-access';
 import type { Log } from '#src/diagnostics/logger';
+import { createTestEventRecorder } from '#src/events/record-test-event';
 import { CleanupError, withResources } from '#src/lifecycle/resources';
 import { serveHttp } from '#src/mcp/http/run-http';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
@@ -7,6 +8,7 @@ import { createWebhookStore } from '#src/mcp/http/webhook-store';
 import { runStdio, type StdioStreams } from '#src/mcp/stdio/run-stdio';
 import { openSubscriptionDatabase } from '#src/storage/subscription-database';
 import { sqliteSubscriptions } from '#src/storage/subscription-operations';
+import { sqliteTestEventRecording } from '#src/storage/test-event-operations';
 import { createSubscriptionService } from '#src/subscriptions/service';
 
 type Mode =
@@ -58,8 +60,9 @@ export function run(mode: Mode, log: Log, signal: AbortSignal): Promise<void> {
         configuration.ownerSubject,
         signal,
       );
+      const recorder = createTestEventRecorder(sqliteTestEventRecording(store), configuration.ownerSubject);
 
-      return { close, isReady, readAccessCutoff, webhookStore: createWebhookStore(subscriptions) };
+      return { close, isReady, readAccessCutoff, recorder, webhookStore: createWebhookStore(subscriptions) };
     };
 
     return serveHttp({ configuration, log, openStorage, signal });

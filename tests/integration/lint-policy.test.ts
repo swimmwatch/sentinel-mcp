@@ -166,6 +166,7 @@ test.each([
 test.each([
   [databaseOwner, "export { DatabaseSync } from 'node:sqlite';\n"],
   ['tests/integration/revoke-access.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/e2e/package.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['tests/integration/subscription-store.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['tests/integration/test-event-recording.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
@@ -199,6 +200,8 @@ test.each([
 
 test.each([
   ['src/storage/probe.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/e2e/probe.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/e2e/package.test.ts', "export { Database } from 'node:sqlite';\n"],
   [databaseOwner, "export { Database } from 'node:sqlite';\n"],
   ['tests/integration/revoke-access.test.ts', "export { Database } from 'node:sqlite';\n"],
   ['tests/integration/subscription-store.test.ts', "export { Database } from 'node:sqlite';\n"],
@@ -330,6 +333,16 @@ test.each([
     'src/bootstrap/run.ts',
     "export { createWebhookStore } from '#src/mcp/http/webhook-store';\nexport { sqliteSubscriptions } from '#src/storage/subscription-operations';\nexport { createSubscriptionService } from '#src/subscriptions/service';\n",
   ],
+  [
+    'bootstrap composing the Event recorder and its native adapter',
+    'src/bootstrap/run.ts',
+    "export { createTestEventRecorder } from '#src/events/record-test-event';\nexport { sqliteTestEventRecording } from '#src/storage/test-event-operations';\n",
+  ],
+  ...['run-http', 'dispatch'].map((file): [string, string, string] => [
+    `HTTP ${file} keeping the recording contract type-only`,
+    `src/mcp/http/${file}.ts`,
+    "export type { TestEventRecorder } from '#src/events/record-test-event';\n",
+  ]),
   [
     'HTTP dispatch attaching its private Events module',
     'src/mcp/http/dispatch.ts',
@@ -612,6 +625,18 @@ test.each([
     'src/mcp/http/events.ts',
     "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
   ],
+  ...['run-http', 'dispatch'].flatMap((file): [string, string, string][] => [
+    [
+      `HTTP ${file} constructing the Event recorder`,
+      `src/mcp/http/${file}.ts`,
+      "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
+    ],
+    [
+      `HTTP ${file} reaching the concrete Event storage adapter`,
+      `src/mcp/http/${file}.ts`,
+      "export type { sqliteTestEventRecording } from '#src/storage/test-event-operations';\n",
+    ],
+  ]),
   [
     'stdio reaching the HTTP-only technical Event definition',
     'src/mcp/stdio/events.ts',
