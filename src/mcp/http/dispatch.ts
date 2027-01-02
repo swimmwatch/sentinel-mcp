@@ -174,8 +174,9 @@ export function createHttpMcp(
     })(request);
   const reportFailure = () => reportMcpError(log, true);
   const logger = {};
+  const identity = { ...mcpIdentity };
   const handler = createMcpHandler(
-    () => new McpServer(mcpIdentity, { logger, supportedProtocolVersions: [protocolVersion] }),
+    () => new McpServer(identity, { logger, supportedProtocolVersions: [protocolVersion] }),
     { legacy: 'reject', maxRequestBodySize, logger },
   );
   const handle = toNodeHandler(
