@@ -74,10 +74,10 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 | E:289 | Make changed settings consistent from validation and composition through overrides, examples and deployment guidance; do not expose bypass settings to production. | **Adapt** — [configuration][configuration] is centralized at startup; extend applicable artifacts only when a real setting changes. |
 | E:290 | Define operations, business values and limits at their owner; reuse the protocol's own enumerated values where applicable. | **Adapt** — [expression and scope guidance][expressions] already covers owned values; protocol definitions stay with the [adapter][roles]. |
 | E:291 | Make external-service verification reproducible with approved, owned resources and no individual credentials. | **Adapt** — [run resources][run] requires synthetic, isolated inputs; an external-service procedure belongs to an approved real consumer. |
-| E:292–293 | Keep migrations self-contained and check whether an existing branch migration should be amended before adding one. | **N/A** — source migration framework and branch convention do not transfer; [SNT-13][handoff] owns numbered additive SQLite migrations. |
-| E:294–295; C:1–21 | Source signatures do not use keyword-only parameters; longer calls and signatures use one item per line and a trailing comma, with separate width and import formatting settings. | **Adapt** — keyword-only syntax is N/A; [Sentinel expressions][expressions] and forthcoming named layout guidance are the destinations, not source formatter compatibility. |
+| E:292–293 | Keep migrations self-contained and check whether an existing branch migration should be amended before adding one. | **Adapt** E:292 — [SNT-13][storage] owns self-contained numbered additive SQLite migrations, including needed data transformations; **N/A** E:293 — source framework and branch-era revision convention do not transfer. |
+| E:294–295; C:1–21 | Source signatures do not use keyword-only parameters; longer calls and signatures use one item per line and a trailing comma, with separate width and import formatting settings. | **Adapt** — use [Sentinel expressions and layout][formatting] and typed options where useful; keyword-only syntax and a parameter-count break threshold are N/A. |
 | E:296 | Convert known domain failures to safe HTTP outcomes at the boundary rather than bypassing domain error types. | **Equivalent** — [operations and Forms][forms] specify fixed safe codes and paths; real domain mapping remains with the operation owner. |
-| E:297 | Give query parameters to an HTTP client's structured API; use an existing encoder when the client cannot assemble them. | **New** — potential outbound-client guidance under [transport rules][mcp]; no new HTTP operation or shared encoder. |
+| E:297 | Give query parameters to an HTTP client's structured API; use an existing encoder when the client cannot assemble them. | **Adapt** — [outbound adapter guidance][lint] uses structured parameters or native URL APIs when an approved adapter needs them; no new outbound operation or shared encoder. |
 
 ### Forms and listing
 
@@ -93,9 +93,9 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 | E:313 | Preserve meaningful paths for errors from nested or repeated values and supply needed capabilities explicitly. | **Equivalent** — the [G4 Forms witnesses][trace] cover child/list paths; per-run context is explicit, not source dependency wiring. |
 | E:314–315 | Normally collect all failures with field and type intact; allow early-stop modes and declare form errors for schema consumers. | **Adapt** — [G4 Forms][trace] separates traversal modes and safe paths/codes; not source collection defaults, wire status or schema generation. |
 | E:316 | Keep persistence DTOs from competing with the service's single business-validation gate. | **Equivalent** — [operation boundaries][forms] keep decoded DTO, command, cleaned input and stored record distinct. |
-| E:318–321 | Declare an allowlist for sortable and filterable fields rather than parsing arbitrary input in a handler. | **N/A** — listing is not implemented here; SNT-24/25 own the [real list/history operations][future]. |
-| E:322–325 | Let the adapter decode listing input, the service decide access scope and the repository translate pagination. | **N/A** — no listing operation; [service boundaries][forms] guide the future owners without prescribing a listing layer. |
-| E:326–327 | Use the agreed page envelope and a stable ordering tie-breaker; do not fetch everything to paginate in memory. | **N/A** — no current listing or page contract; [future consumers][future] define it at the real operation. |
+| E:318–321 | Declare an allowlist for sortable and filterable fields rather than parsing arbitrary input in a handler. | **Adapt** — [operation guidance][forms] requires allowlists for an applicable operation; SNT-24/25 own the [real list/history operations][future]. |
+| E:322–325 | Let the adapter decode listing input, the service decide access scope and the repository translate pagination. | **Adapt** — [operation guidance][forms] separates these roles; no current listing or shared layer is introduced. |
+| E:326–327 | Use the agreed page envelope and a stable ordering tie-breaker; do not fetch everything to paginate in memory. | **Adapt** — [operation guidance][forms] requires stable ordering and storage-side pagination; **N/A** for the source page envelope. [Future consumers][future] define the actual contract. |
 | E:328 | Map allowlisted cross-table predicates to explicit joined fields while keeping their operator meaning. | **N/A** — no joined filtering operation or generic query framework is introduced. |
 | E:329 | Combine access restrictions with a typed filter without mutating caller input. | **N/A** — no listing filter tree; access scope belongs to the actual [consumer][future]. |
 
@@ -230,6 +230,7 @@ The private evidence manifest records the exact revisions, files and read limits
 [lint]: ../../docs/engineering/imports.md#static-policy-and-witnesses
 [forms]: ../../docs/engineering/imports.md#application-operations-and-forms
 [handoff]: ../../docs/engineering/imports.md#snt-13-transition-from-the-g1-checkpoint
+[storage]: ../../docs/engineering/imports.md#native-storage-and-delivery-handoff
 [trace]: ../../docs/engineering/test-traceability.md#snt-65-forms-and-architecture
 [accounting]: ../../docs/engineering/test-traceability.md#snt-65-source-accounting
 [http]: ../../docs/engineering/test-traceability.md#snt-10-owner-only-http
