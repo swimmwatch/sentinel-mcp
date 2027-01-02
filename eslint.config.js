@@ -129,8 +129,8 @@ export default defineConfig([
     },
   },
   {
-    // Node 24.15 promotes SQLite to release candidate; the pinned rule still marks its module experimental.
-    files: ['src/storage/subscription-database.ts'],
+    // The pinned rule still marks the 24.15 SQLite module experimental. Keep member checks, including in the native witness.
+    files: ['src/storage/subscription-database.ts', 'tests/integration/subscription-migrations.test.ts'],
     rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
   },
   {

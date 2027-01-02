@@ -280,6 +280,11 @@ test.each([
     "export { StorageError } from '#src/storage/failure';\nexport { CleanupError } from '#src/lifecycle/resources';\n",
   ],
   [
+    'the database importing its private numbered migrations',
+    databaseOwner,
+    "export { migrations } from '#src/storage/subscription-migrations';\n",
+  ],
+  [
     'configuration importing native path parsing',
     'src/configuration/read.ts',
     "export { isAbsolute } from 'node:path';\n",
@@ -427,8 +432,13 @@ test.each([
     "export { openSubscriptionDatabase } from '../../storage/subscription-database.js';\n",
   ],
   [
+    'bootstrap importing the private migrations bypassing the database owner',
+    'src/bootstrap/run.ts',
+    "export { migrations } from '#src/storage/subscription-migrations';\n",
+  ],
+  [
     'a SQLite import beside the exact database owner',
-    'src/storage/probe.ts',
+    'src/storage/subscription-migrations.ts',
     "export { DatabaseSync } from 'node:sqlite';\n",
   ],
   [

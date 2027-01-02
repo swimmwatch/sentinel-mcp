@@ -139,7 +139,11 @@ const roles = new Map<string, Role>([
     'src/storage/subscription-database',
     {
       rank: 1,
-      local: { 'src/lifecycle/resources': 'value', 'src/storage/failure': 'value' },
+      local: {
+        'src/lifecycle/resources': 'value',
+        'src/storage/failure': 'value',
+        'src/storage/subscription-migrations': 'value',
+      },
       external: {
         'node:fs': 'value',
         'node:path': 'value',
@@ -155,6 +159,7 @@ const roles = new Map<string, Role>([
   ['src/mcp/http/settings', { rank: 0 }],
   ['src/metadata', { rank: 0, external: { 'node:fs': 'value' } }],
   ['src/storage/failure', { rank: 0 }],
+  ['src/storage/subscription-migrations', { rank: 0 }],
 ]);
 
 function allowsEdge(edge: Edge | undefined, typeOnly: boolean): boolean {
