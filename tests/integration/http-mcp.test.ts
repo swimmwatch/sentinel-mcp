@@ -2,6 +2,9 @@ import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
 import { runCommand } from '@/command/run-command.js';
+import { readHttpConfiguration } from '@/configuration/read.js';
+import type { RecordTestEventResult } from '@/events/record-test-event.js';
+import { serveHttp } from '@/mcp/http/run-http.js';
 import {
   allowedOrigin,
   discover,
@@ -77,6 +80,73 @@ test('the configured owner can discover a stateless modern Sentinel endpoint', a
       },
     },
   });
+});
+
+test('recording refusals return safe outcomes without an Event ID', async () => {
+  const { env, ports, sign } = await startProvider();
+  const stop = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const marker = 'synthetic-recording-diagnostic';
+  type Refusal = Exclude<RecordTestEventResult['kind'], 'ok'>;
+  const cases: readonly (readonly [Refusal | 'exception', string])[] = [
+    ['rate-limited', 'Test Event rate limit reached.'],
+    ['cancelled', 'Test Event recording was cancelled.'],
+    ['not_committed', 'Test Event was not recorded.'],
+    ['unknown', 'Test Event recording could not be confirmed.'],
+    ['unavailable', 'Test Event storage is unavailable.'],
+    ['operational-failure', 'Test Event recording failed.'],
+    ['exception', 'Test Event recording failed.'],
+  ];
+  let outcome: Refusal | 'exception' = 'rate-limited';
+  let calls = 0;
+  const unexpected = () => {
+    throw new Error('The test tool must not use the webhook store adapter');
+  };
+  const serving = serveHttp({
+    configuration: readHttpConfiguration(env),
+    signal: stop.signal,
+    log(_level, _component, event) {
+      if (event === 'server.started') started.resolve();
+    },
+    openStorage: () => ({
+      close: () => undefined,
+      isReady: () => true,
+      readAccessCutoff: () => null,
+      recorder: {
+        record(signal) {
+          expect(signal instanceof AbortSignal).toBe(true);
+          calls += 1;
+          if (outcome === 'exception') throw new Error(marker);
+          return { kind: outcome };
+        },
+      },
+      webhookStore: { get: unexpected, put: unexpected, delete: unexpected, listByName: unexpected },
+    }),
+  });
+  try {
+    await Promise.race([started.promise, serving]);
+    const token = await sign();
+    const method = 'tools/call';
+    const name = 'server_test';
+    const headers = { 'mcp-method': method, 'mcp-name': name };
+    const body = JSON.stringify({ ...discoverRequest, method, params: { ...discoverRequest.params, name } });
+    for (const [kind, message] of cases) {
+      outcome = kind;
+      const response = await discover(ports.mcp, token, { headers, body });
+      expect(response.status).toBe(200);
+      expect(response.body.includes(marker)).toBe(false);
+      const decoded = readJsonRpc(response.body);
+      expect(decoded).toMatchObject({
+        result: { isError: true, content: [{ type: 'text', text: message }] },
+      });
+      expect(decoded).not.toHaveProperty('result.structuredContent');
+    }
+    expect(calls).toBe(cases.length);
+  } finally {
+    stop.abort();
+    await serving;
+  }
+  await httpPorts(ports.mcp, ports.health);
 });
 
 test('one Bearer credential accepts a case-insensitive scheme and multiple separating spaces', async () => {

@@ -117,12 +117,13 @@ test('one readiness decision fences MCP after a failure in the injected store', 
       const store = openSubscriptionDatabase(settings.databasePath);
       opened.resolve(store);
       const unexpected = () => {
-        throw new Error('Health must not use subscription state');
+        throw new Error('Health must not use application operations');
       };
       return {
         close: store.close,
         isReady: store.isReady,
         readAccessCutoff: store.readAccessCutoff,
+        recorder: { record: unexpected },
         webhookStore: { get: unexpected, put: unexpected, delete: unexpected, listByName: unexpected },
       };
     },
