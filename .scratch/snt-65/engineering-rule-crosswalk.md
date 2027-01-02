@@ -2,13 +2,13 @@
 
 This documentation checkpoint changes no runtime behavior, dependency, public contract or downstream owner. The 133 inventory rows are preserved below: 71 overview rows and 62 individual rows. Overlapping ranges are intentional: the overview establishes scope, while the individual rows preserve qualifications. E identifies generated-project guidance, R separate authoring guidance, C configuration and I an import-syntax implementation. The last substantive E line is 329; there is no E:330 inventory item. The supplemental C/I rows join the overview to the corresponding contract evidence by artifact and are not extra inventory rows. The trace neither runs the source tooling nor validates its behavior.
 
-**Already** means Sentinel states the applicable rule; **equivalent** means a different Sentinel mechanism serves the same purpose within the stated limits. **Adapt** retains the relevant intent while keeping Sentinel's policy or identifying an extension for the engineering guides; **new** identifies additional guidance or a review candidate, not an implemented rule. **N/A** means the source technology, operation or audience is absent from this scope. Links point to public Sentinel owners; they do not imply that proposed wording or checks have landed.
+**Already** means Sentinel stated the applicable rule before this checkpoint; **equivalent** means a different Sentinel mechanism serves the same purpose within the stated limits. **Adapt** retains the relevant intent under Sentinel's own policy. **New** identifies additional guidance from the audit, with current implementation or future adoption distinguished explicitly. **N/A** means the source technology, operation or audience is absent from this scope. Links point only to public Sentinel owners.
 
 ## Checked G4 and remaining engineering guidance
 
 - The [checked G4 record][g4] covers Sentinel's source-only directed import rule: 16 roles, explicit descending edges, exact external dependency ownership, and an erased-only Forms rules-to-engine edge. Coverage includes alias, relative and nested paths, static imports, type-only imports, re-exports and literal import types. The recorded lint suite passed 66/66, with 35 comparisons in which only the new rule was disabled in memory for negative witnesses. This isolates the source-rule diagnostic from other checks. Existing execution, stdout, dependency and type/size checks remain separate. The rule does not resolve modules, follow transitive imports, loaders or symlinks, or establish runtime isolation. See [policy and witnesses][lint] and [G4 traceability][trace].
 - G4 documents the adapter/service division, service-owned Forms, typed cleaned-only write input, and the synthetic service witness. It neither implements a production Forms operation nor proves native SQLite. The earlier [architecture, storage and Forms accounting][accounting] remains 98 distinct rows (89 original plus nine additive Forms mechanisms, with shared entries counted once). That accounting and the independent [installed product check][product] remain separate evidence; the E/R/C/I trace does not replace them.
-- The checkpoint's engineering-guide and named layout guidance are separate from G4. Proposed expression, test, resource and reporting refinements below point to existing guide sections as their review destinations. Layout rows distinguish Python formatter policy from Sentinel guidance without claiming formatter parity, a landed layout rule, or a completed formatting-source audit.
+- The checkpoint's engineering-guide and layout changes are separate from G4. The linked guides now cover staged expressions, lazy callbacks, object lifetime, dependencies, verification and test ownership. The runtime layout rule is enabled as described in the [readability outcome](#readability-formatting-evidence), not inherited from either reference formatter. Guidance for future SQLite, outbound requests and listing applies only when an actual owning operation exists.
 - Keep the [downstream handoff][handoff]: SNT-13 owns the first native SQLite implementation and first applicable Forms operations. Its G2+ hold remains until verified SNT-65 merge, adaptation on its own branch and successful adapted G1 checks. SNT-14 owns the first Event, coupled delivery state and first signed send; SNT-15 owns delivery progression, retries and queue readiness. They and later consumers adopt [Forms][forms] only when they own applicable inputs. SNT-12 keeps installation and live acceptance. [Other assignments][future] are unchanged, including SNT-22 settlement, SNT-24/25 real list/history and SNT-18's separate broad audit. No speculative operations, tooling or branch/card changes follow from this trace.
 
 ## Overview rows
@@ -198,6 +198,17 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 | I:102–103 | Restrict relative imports only within the migration subtree. | **N/A** — no source migration stack; [SNT-13][handoff] owns actual SQLite migrations. |
 | I:104–106 | Restrict imports of future language features only for scanned module names absent from the source graph. | **N/A** — conditional Python language-feature syntax rule, not a universal ban or a TypeScript restriction. |
 
+## Readability formatting evidence
+
+| Source | Actual observation | Disposition in Sentinel |
+| --- | --- | --- |
+| GR6:1–35; GR17:1–70; GR8:20–25; GR19:22–46 | Current and pinned guidance distinguish applying format from checking it. | **Adapt** — [formatting guide][formatting] distinguishes non-mutating `format:check` and `lint` from explicit edits. |
+| GR10:14–27; GR22:14–34,48–50 | Both server recipes call `go fmt ./...`. `gofmt -l` checks the enumerated source roots without editing. No extra formatter arguments are present. | **Equivalent** in edit/check separation only; use the existing TypeScript formatter configuration, not Go formatting. |
+| GR21:1–39; GR22:14–34,48–50 | The pinned import configuration constrains dependencies. General lint invokes `go vet` and golangci-lint with `--no-config`; that is not evidence of automatic whitespace edits. | **Already** — [directed imports][lint] remain independent from style and existing safety rules. |
+| GR36; GR37 | Two complete tree listings, bounded guide/tooling content and recent history subjects revealed no distinct automatic empty-line rule. The requested comparison ref was not available via the authorized read. No old branch or complete historical patch review is claimed. | **New** — use the existing pinned ESLint layout rule in runtime TypeScript only, independent of source-tool parity. |
+
+The private evidence manifest records the exact revisions, files and read limits. Nothing was run from either reference. Sentinel requires one separating blank line before a return immediately following a `try` or multiline `const` declaration. It does not impose gaps after other guards, after compact assignments, or in scripts/tests. The [inert policy fixtures][layout-tests] prove two negative diagnostics, removal with only this rule off, accepted compact and out-of-scope pairs, and byte stability after Prettier → layout fix → Prettier → layout fix. Prettier still controls wrapping; the ESLint 10 core rule is scheduled for removal in v11. No dependency or formatter option was changed.
+
 [g4]: task.md#g4-checked-result
 [product]: task.md#separate-installed-product-check
 [development]: ../../AGENTS.md#development
@@ -206,6 +217,7 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 [run]: ../../AGENTS.md#run-resources-and-cleanup
 [ts]: ../../docs/engineering/typescript.md
 [types]: ../../docs/engineering/typescript.md#types-and-modules
+[formatting]: ../../docs/engineering/typescript.md#calls-formatting-and-complexity
 [expressions]: ../../docs/engineering/typescript.md#expressions-and-conditions
 [resources]: ../../docs/engineering/typescript.md#resources-cancellation-and-errors
 [configuration]: ../../docs/engineering/typescript.md#configuration
@@ -229,4 +241,5 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 [pr]: ../../docs/agents/workflow/commands.md#pull-request
 [checklist]: ../../docs/agents/workflow/refactoring-checklist.md
 [tests]: ../../tests/README.md#writing-tests
+[layout-tests]: ../../tests/integration/lint-policy.test.ts#L18-L97
 [review]: ../../CONTRIBUTING.md#review-and-release-notes
