@@ -187,16 +187,23 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 
 | Source | Rule | Disposition and Sentinel destination |
 | --- | --- | --- |
-| C:1–21 | The actual Python formatter, linter and import sorter configure a 120-column width and single-line imports. | **N/A** as configuration — preserve the [Sentinel check gate][commands]; review named layout guidance separately from tool equivalence. |
+| C:1–21 | The configured Python tools specify a target interpreter, 120-column width, double quotes, general and file-specific exemptions, and import sorting with a named profile, fallback category, grouping and single-line import placement. Some import settings repeat the same policy. | **N/A** as configuration — preserve the [Sentinel check gate][commands] and its own style; no output parity. |
 | C:49–118 | Five direct forbidden-dependency contracts set boundaries and exceptions; a sixth contract uses a custom syntax-tree check. | **Adapt** — use [Sentinel's directed policy][lint] and its demonstrated static limits, not the source contract count or indirect-import handling. |
+| C:49–53 | The source graph includes external dependencies and imports under type checking. | **Equivalent** in scope intent — [Sentinel][lint] explicitly classifies external and erased-only static edges, under its own language semantics. |
+| C:55–61 | One contract forbids a specific external dependency at scoped owners. | **Adapt** — exact approved external specifiers are allowed by role in [Sentinel][lint]; no carry-over ban on a package from another ecosystem. |
+| C:74–82 | The source core cannot import transport adapters under this direct contract. | **Equivalent** in scope intent — [Sentinel's owner graph][roles] prevents adapter imports from owned lower layers and wires only through composition. |
+| C:84–97 | Infrastructure-to-domain imports are restricted with source-specific exceptions. | **Adapt** — retain exact [Sentinel owner edges][lint], not a universal rule that repository adapters cannot implement typed application ports. |
+| C:99–108 | Services cannot directly depend on specified concrete persistence or configuration modules except for named exceptions. | **Equivalent** in intent — [operation guidance][forms] requires injected typed dependencies and no concrete storage coupling. |
+| C:110–118 | The migration-to-application constraint matches an exact module rather than its entire package. | **Adapt** — [storage guidance][storage] requires self-contained SQLite migrations without importing future application behavior. |
+| C:74–118 | Some configured ignore lists allow unmatched entries without warning. | **N/A** as mechanism — no source ignore list is added; [Sentinel][lint] uses named edges and fixture evidence. |
 | I:15–106 | The full custom implementation checks parsed import syntax in addition to the declared dependency contracts. | **Equivalent** in enforcement intent — [Sentinel's independently witnessed rule][g4] checks its documented syntax and directed edges; this is not syntax or runtime parity. |
-| I:27–29 | Skip files that cannot be parsed. | **Adapt** — distinguish the [Sentinel static rule][lint] from parser, resolver and runtime behavior; retain separate existing execution guards. |
+| I:27–29 | Diagnose a syntax error and continue without that source file. | **Adapt** — distinguish the [Sentinel static rule][lint] from parser, resolver and runtime behavior; retain separate existing execution guards. |
 | I:52–74 | Collect ordinary static imports from configured paths only; dynamic loads are outside the check. | **Adapt** — keep [Sentinel's exact source scope and syntax][lint], including TypeScript type and re-export forms, without inferring support for dynamic loads. |
 | I:89–90; C:67–71 | Restrict imports inside synchronous and asynchronous functions, with configured exceptions. | **N/A** — source Python function-local import contract; do not infer a new TypeScript restriction from it. |
-| I:91–96 | Target only absolute imports of the source framework's core subpackages. | **N/A** — the Python framework is absent; [Sentinel dependency ownership][lint] is separately defined. |
+| I:91–96 | Reject designated dotted core prefixes in ordinary imports and the module field of `from` imports; that check does not inspect the relative level of `from`. | **N/A** — the source framework is absent; [Sentinel dependency ownership][lint] is separately defined. |
 | I:99–101 | In service code, restrict only specified ORM-model import forms, with exceptions for test paths. | **N/A** — the source ORM contract is absent; [Sentinel repository boundaries][forms] remain consumer-owned. |
 | I:102–103 | Restrict relative imports only within the migration subtree. | **N/A** — no source migration stack; [SNT-13][handoff] owns actual SQLite migrations. |
-| I:104–106 | Restrict imports of future language features only for scanned module names absent from the source graph. | **N/A** — conditional Python language-feature syntax rule, not a universal ban or a TypeScript restriction. |
+| I:104–106 | Restrict the `from` form naming the future-language module only when the scanned file's derived module name is absent from the graph. | **N/A** — conditional Python language-feature syntax rule, not a universal ban or a TypeScript restriction. |
 
 ## Readability formatting evidence
 
