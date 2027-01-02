@@ -10,8 +10,10 @@ export type Log = (level: LogLevel, component: string, event: string, fields?: L
 /** Create a logger that writes one JSON object per line and drops events below the threshold. */
 export function createLogger(threshold: LogLevel, write: (line: string) => void): Log {
   const minimum = logLevels.indexOf(threshold);
+
   return (level, component, event, fields = {}) => {
     if (logLevels.indexOf(level) < minimum) return;
+
     const standard = { time: new Date().toISOString(), level, component, event };
     // The second spread keeps standard fields first and prevents overriding them.
     write(`${JSON.stringify({ ...standard, ...fields, ...standard })}\n`);

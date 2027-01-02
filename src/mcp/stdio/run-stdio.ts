@@ -11,5 +11,6 @@ export interface StdioStreams {
 
 export function runStdio({ stdin, stdout }: StdioStreams, log: Log, signal: AbortSignal): Promise<void> {
   const transport = new StdioServerTransport(stdin, stdout);
+
   return serve({ events: createEvents(log), log, signal, transport });
 }

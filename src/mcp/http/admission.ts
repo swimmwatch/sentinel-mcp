@@ -12,13 +12,16 @@ const maxActiveRequests = 16;
 
 function allowsOrigin(origins: readonly string[] | undefined, allowedOrigins: readonly string[]): boolean {
   if (origins === undefined) return true;
+
   const [origin] = origins;
   const allowed = origin !== undefined && allowedOrigins.includes(origin);
+
   return origins.length === 1 && allowed;
 }
 
 function waitForResponse(response: ServerResponse): Promise<void> {
   if (response.destroyed || response.writableFinished) return Promise.resolve();
+
   return new Promise((resolve) => {
     const onEnd = () => {
       response.off('finish', onEnd);
@@ -56,21 +59,27 @@ export function createHttpBoundary(
     const host = hosts?.[0]?.toLowerCase();
     if (hosts?.length !== 1 || host === undefined || !allowedHosts.includes(host)) {
       response.writeHead(404).end();
+
       return;
     }
+
     if (!allowsOrigin(origins, allowedOrigins)) {
       response.writeHead(403).end();
+
       return;
     }
 
     const [path] = request.url?.split('?', 1) ?? [];
     if (path === metadataPath && request.method === 'GET') {
       response.writeHead(200, { 'content-type': 'application/json' }).end(metadata);
+
       return;
     }
+
     if (path === resourceUrl.pathname) {
       if (!isReady() || activeRequests >= maxActiveRequests) {
         response.writeHead(503, { connection: 'close' }).end();
+
         return;
       }
 
@@ -83,8 +92,10 @@ export function createHttpBoundary(
       void Promise.allSettled([ended, dispatched]).finally(() => {
         activeRequests -= 1;
       });
+
       return;
     }
+
     response.writeHead(404).end();
   };
 }

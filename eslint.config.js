@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import stylistic from '@stylistic/eslint-plugin';
 import vitest from '@vitest/eslint-plugin';
 import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
@@ -140,11 +141,12 @@ export default defineConfig([
   prettier,
   {
     files: ['src/**/*.ts'],
+    plugins: { '@stylistic': stylistic },
     rules: {
-      // ESLint removes this core layout rule in v11; migrate it when replacing the pinned tool.
-      'padding-line-between-statements': [
+      '@stylistic/padding-line-between-statements': [
         'error',
-        { blankLine: 'always', prev: ['try', 'multiline-const'], next: 'return' },
+        { blankLine: 'always', prev: 'if', next: '*' },
+        { blankLine: 'always', prev: '*', next: 'return' },
       ],
     },
   },

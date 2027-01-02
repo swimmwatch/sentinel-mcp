@@ -39,6 +39,7 @@ export function readConfiguration(env: NodeJS.ProcessEnv): Configuration {
   if (!isLogLevel(logLevel)) {
     throw new ConfigurationError(logLevelVariable, `one of ${logLevels.join(', ')}`);
   }
+
   return { logLevel };
 }
 
@@ -48,11 +49,13 @@ const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 function readRequired(env: NodeJS.ProcessEnv, field: string): string {
   const raw = env[field];
   if (raw === undefined) throw new ConfigurationError(field, 'set');
+
   const trimmed = raw.trim();
   const hasControl = /\p{Cc}/u.test(raw);
   if (trimmed === '' || trimmed !== raw || hasControl) {
     throw new ConfigurationError(field, 'nonempty without surrounding whitespace or control characters');
   }
+
   return raw;
 }
 
@@ -63,17 +66,21 @@ function readPort(env: NodeJS.ProcessEnv, field: string): number {
   if (!isDecimal || port < 1 || port > maximumPort) {
     throw new ConfigurationError(field, 'a TCP port from 1 to 65535');
   }
+
   return port;
 }
 
 function isHost(value: string): boolean {
   if (!/^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d+)?$/iu.test(value)) return false;
+
   const url = URL.parse(`http://${value}`);
+
   return url !== null && url.port !== '0';
 }
 
 function isOrigin(value: string): boolean {
   const url = URL.parse(value);
+
   return (
     url !== null &&
     (url.protocol === 'https:' || url.protocol === 'http:') &&
@@ -87,6 +94,7 @@ function readList(env: NodeJS.ProcessEnv, field: string, valid: (item: string) =
     .split(',')
     .map((item) => item.trim());
   if (!values.every(valid)) throw new ConfigurationError(field, 'a comma-separated list of valid values');
+
   return values;
 }
 
@@ -98,15 +106,18 @@ function readHttpUrl(env: NodeJS.ProcessEnv, field: string): string {
   if (!url || !hasAuthority || hasInvalidCharacter || url.port === '0') {
     throw new ConfigurationError(field, 'an HTTP URL without credentials or fragment');
   }
+
   const hasQuery = raw.includes('?');
   const allowsQuery = field === httpVariables.jwksUrl && url.protocol === 'https:';
   if (hasQuery && !allowsQuery) {
     throw new ConfigurationError(field, 'a URL without a query');
   }
+
   const isLoopback = loopbackHosts.has(url.hostname);
   if (url.protocol !== 'https:' && !isLoopback) {
     throw new ConfigurationError(field, 'HTTPS or a loopback HTTP URL');
   }
+
   // Resource and issuer identifiers are compared literally, not rewritten to URL serialization.
   return raw;
 }
@@ -132,6 +143,7 @@ export function readHttpConfiguration(env: NodeJS.ProcessEnv): HttpConfiguration
   if (!/^https?:\/\/[^/]+\/mcp$/u.test(resourceUrl)) {
     throw new ConfigurationError(resource, 'a URL with path /mcp');
   }
+
   const requiredScope = readRequired(env, scope);
   if (!/^[\x21\x23-\x5B\x5D-\x7E]+$/u.test(requiredScope)) {
     throw new ConfigurationError(scope, 'a single OAuth scope token');

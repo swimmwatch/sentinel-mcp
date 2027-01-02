@@ -20,6 +20,7 @@ function createServer(events: EventsExtension, era: 'legacy' | 'modern'): McpSer
   // Dot looks for `capabilities.events`, which the SDK does not set. Older revisions must not
   // see it, because the SDK refuses event requests on them.
   const capabilities: ServerCapabilities & { events?: object } = era === 'modern' ? { events: {} } : {};
+
   return new McpServer({ ...mcpIdentity }, { capabilities, extensions: [events] });
 }
 
@@ -47,6 +48,7 @@ export async function serve({ events, log, signal, transport }: ServerOptions): 
         closeConnection?.();
         stop.resolve('client_disconnected');
       };
+
       return () => connection.close();
     });
     log('info', component, 'server.started');

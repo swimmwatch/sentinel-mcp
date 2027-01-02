@@ -52,7 +52,9 @@ function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'st
   try {
     const { values } = parseArgs({ args: [...args], options });
     if (values.help) return 'help';
+
     if (values.version) return 'version';
+
     return values.http ? 'http' : 'stdio';
   } catch {
     return 'invalid';
@@ -72,10 +74,13 @@ export async function runCommand(context: CommandContext): Promise<number> {
   const action = parseAction(args);
   if (action === 'invalid') {
     log('error', component, 'cli.arguments.rejected', { hint: `Run ${metadata.name} --help` });
+
     return 2;
   }
+
   if (action === 'help' || action === 'version') {
     stdout.write(action === 'help' ? usage : `${metadata.version}\n`);
+
     return 0;
   }
 
@@ -86,14 +91,17 @@ export async function runCommand(context: CommandContext): Promise<number> {
         ? { kind: 'http' as const, configuration: readHttpConfiguration(env) }
         : { kind: 'stdio' as const, streams: { stdin, stdout } };
     await run(mode, log, signal);
+
     return 0;
   } catch (error) {
     if (signal.aborted && error === signal.reason) return 0;
+
     if (error instanceof ConfigurationError) {
       log('error', component, 'cli.configuration.rejected', { field: error.field, code: error.code });
     } else {
       log('error', component, 'cli.failed', { reason: failureReason(error) });
     }
+
     return 1;
   }
 }

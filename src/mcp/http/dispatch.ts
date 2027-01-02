@@ -31,8 +31,10 @@ const oversizedRequest = JSON.stringify({
 
 function publicRequestedRevision(data: unknown): string {
   if (typeof data !== 'object' || data === null || !('requested' in data)) return 'unknown';
+
   const { requested } = data;
   if (typeof requested === 'string' && publicRevisions.has(requested)) return requested;
+
   return 'unknown';
 }
 
@@ -44,8 +46,10 @@ function reportMcpError(log: Log, internal: boolean): void {
 
 async function redactMcpError(response: Response, log: Log): Promise<Response> {
   if (response.headers.get('content-type') !== 'application/json') return response;
+
   const body: unknown = await response.clone().json();
   if (!isJSONRPCErrorResponse(body)) return response;
+
   await response.body?.cancel();
 
   // The SDK's errors can include the supplied headers and fields. Keep protocol correlation and codes.
@@ -65,6 +69,7 @@ async function redactMcpError(response: Response, log: Log): Promise<Response> {
     { status: response.status, headers },
   );
   reportMcpError(log, response.status >= 500 || code === INTERNAL_ERROR);
+
   return sanitized;
 }
 
@@ -82,9 +87,12 @@ function refuseBearer(
 
 function readBearer(values: readonly string[] | undefined): string | undefined {
   if (values?.length !== 1) return undefined;
+
   const [value] = values;
   if (value === undefined) return undefined;
+
   const [field, scheme, token] = /^([A-Za-z]+) +([\w.~+/-]+=*)$/u.exec(value) ?? [];
+
   return field === value && scheme?.toLowerCase() === 'bearer' ? token : undefined;
 }
 
@@ -100,6 +108,7 @@ async function exceedsBodyLimit(request: IncomingMessage): Promise<boolean> {
     bytes += chunk.byteLength;
     if (bytes > maxRequestBodySize) return true;
   }
+
   return false;
 }
 
@@ -107,18 +116,24 @@ async function prepareBody(request: IncomingMessage, response: ServerResponse): 
   const declaredSize = Number(request.headers['content-length'] ?? 0);
   if (declaredSize > maxRequestBodySize) {
     refuseOversizedBody(response);
+
     return false;
   }
+
   if (request.headers.expect?.toLowerCase() === '100-continue') response.writeContinue();
+
   // The adapter ignores GET and HEAD bodies. Bound them without passing them to MCP.
   if (request.method === 'GET' || request.method === 'HEAD') {
     const oversized = await exceedsBodyLimit(request);
     if (response.destroyed) return false;
+
     if (oversized) {
       refuseOversizedBody(response);
+
       return false;
     }
   }
+
   return true;
 }
 
@@ -127,6 +142,7 @@ async function authorizeWhileConnected(
   check: (disconnected: Promise<undefined>) => Promise<AuthInfo | Response>,
 ) {
   if (response.destroyed) return undefined;
+
   const disconnected = Promise.withResolvers<undefined>();
   const onClose = () => disconnected.resolve(undefined);
   response.once('close', onClose);
@@ -158,11 +174,13 @@ export function createHttpMcp(
               // Stop this verifier's wait, leaving the shared key fetch under the handler's lifetime.
               const key = await Promise.race([keys(header, jws), disconnected]);
               if (!key) throw new Error('HTTP client disconnected');
+
               return key;
             },
             { issuer, audience: resource, subject: ownerSubject, requiredClaims: ['exp'] },
           );
           const { exp, scope: granted } = payload;
+
           return {
             token,
             clientId: 'owner',
@@ -193,12 +211,16 @@ export function createHttpMcp(
         authorize(new Request(resource, { headers }), disconnected),
       );
       if (auth === undefined || response.destroyed) return;
+
       if (auth instanceof Response) {
         refuseBearer(response, challenge, auth, authorization !== undefined);
+
         return;
       }
+
       const prepared = await prepareBody(request, response);
       if (!prepared || response.destroyed) return;
+
       await handle(
         {
           auth,
@@ -212,6 +234,7 @@ export function createHttpMcp(
       );
     } catch {
       if (response.destroyed) return;
+
       reportFailure();
       if (response.headersSent) response.destroy();
       else response.writeHead(500, { connection: 'close' }).end();
@@ -226,6 +249,7 @@ export function createHttpMcp(
     };
     if (deadline.aborted) onDeadline();
     else deadline.addEventListener('abort', onDeadline, { once: true });
+
     try {
       lifetime.abort();
       await Promise.race([expired.promise, handler.close()]);
@@ -237,6 +261,7 @@ export function createHttpMcp(
   let closing: Promise<void> | undefined;
   const close: Release = (deadline) => {
     closing ??= Promise.resolve().then(() => closeBeforeDeadline(deadline));
+
     return closing;
   };
 

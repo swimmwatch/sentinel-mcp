@@ -185,13 +185,16 @@ function invoke<Context, Result>(
   const asynchronous = refuseAsyncResult(result);
   walk.signal.throwIfAborted();
   if (asynchronous) throw new DeclarationError();
+
   return result;
 }
 
 function refuseAsyncResult(value: unknown): boolean {
   if (!isRecord(value) && typeof value !== 'function') return false;
+
   const native = value instanceof Promise;
   if (!native && !hasAsyncThen(value)) return false;
+
   // The intrinsic checks the receiver before running it; never read or call a foreign `then`.
   // Observe both outcomes of a returned Promise even if this callback also aborted the run.
   try {
@@ -209,6 +212,7 @@ function hasAsyncThen(value: object): boolean {
     const descriptor = Reflect.getOwnPropertyDescriptor(cursor, 'then');
     if (descriptor) return typeof descriptor.value === 'function' || descriptor.get !== undefined;
   }
+
   return false;
 }
 
@@ -222,11 +226,13 @@ function assertCode(code: unknown): asserts code is string {
 
 function readCodes(codes: readonly string[]): Set<string> {
   if (!Array.isArray(codes)) throw new DeclarationError();
+
   const result = new Set<string>();
   for (const code of codes) {
     assertCode(code);
     result.add(code);
   }
+
   return result;
 }
 
@@ -236,23 +242,29 @@ function isIndex(value: unknown): value is number {
 
 function readPath(value: unknown, staticPath: boolean): FormPath {
   if (value === undefined) return [];
+
   if (!Array.isArray(value)) throw new DeclarationError();
+
   const segments: FormPath[number][] = [];
   for (const segment of value as readonly unknown[]) {
     if (isIndex(segment)) segments.push(segment);
     else if (typeof segment === 'string') {
       if (segment === '' || (segment === '*' && !staticPath)) throw new DeclarationError();
+
       segments.push(segment);
     } else throw new DeclarationError();
   }
+
   return segments;
 }
 
 function matches(pattern: CatalogPath, path: FormPath, wildcard: boolean): boolean {
   if (pattern.length !== path.length) return false;
+
   return pattern.every((segment, index) => {
     const candidate = path[index];
     if (segment === candidate) return true;
+
     return wildcard && segment === '*' && typeof candidate === 'number';
   });
 }
@@ -262,24 +274,29 @@ function declaredIssues(
   resolve: (code: string, path: FormPath | undefined) => FormPath,
 ): FormIssue[] {
   if (!Array.isArray(input) || input.length === 0) throw new DeclarationError();
+
   return Array.from(input as readonly unknown[], (value, index) => {
     const present = Object.hasOwn(input, index);
     if (!present || !isRecord(value)) throw new DeclarationError();
+
     const { code, path } = value;
     assertCode(code);
     const extras = Reflect.ownKeys(value).some((key) => key !== 'code' && key !== 'path');
     if (extras || !Object.hasOwn(value, 'code')) throw new DeclarationError();
+
     return { code, path: resolve(code, path === undefined ? undefined : readPath(path, false)) };
   });
 }
 
 function checkAccept<Value>(result: { readonly value: Value }): Step<Value> {
   if (!Object.hasOwn(result, 'value') || result.value === undefined) throw new DeclarationError();
+
   return { value: result.value };
 }
 
 function rejection<Value>(result: CleanResult<Value>): readonly Report[] {
   if (result.kind !== 'reject') throw new DeclarationError();
+
   return result.issues;
 }
 
@@ -295,7 +312,9 @@ function addFieldIssues<Context>(
 ): void {
   const approved = declaredIssues(issues, (code, reported) => {
     if (!codes.has(code)) throw new DeclarationError();
+
     if (reported !== undefined && !matches(path, reported, false)) throw new DeclarationError();
+
     return [...path];
   });
   walk.issues.push(...(walk.mode === 'all-errors' ? approved : approved.slice(0, 1)));
@@ -304,11 +323,14 @@ function addFieldIssues<Context>(
 function compileChecks<Input, Context>(checks: Checks<Input, Context>) {
   const filters = checks.filters === undefined ? [] : declarationList(checks.filters);
   if (filters.some((filter) => typeof filter !== 'function')) throw new DeclarationError();
+
   const rules = checks.validators === undefined ? [] : declarationList(checks.validators);
   const validators = rules.map((rule) => {
     if (!isRecord(rule)) throw new DeclarationError();
+
     const { codes, run } = rule;
     if (typeof run !== 'function') throw new DeclarationError();
+
     return { codes: readCodes(codes), run };
   });
   const evaluate: Evaluate<Input, Context, Input> = (input, walk, path) => {
@@ -321,16 +343,20 @@ function compileChecks<Input, Context>(checks: Checks<Input, Context>) {
     for (const { codes, run } of validators) {
       const result = invoke(walk, path, (scope) => run(value, scope));
       if (!isRecord(result)) throw new DeclarationError();
+
       if (result.kind === 'accept') {
         checkAccept(result);
         value = result.value;
         continue;
       }
+
       const issues = validatorIssues(result);
       if (issues === undefined) break;
+
       addFieldIssues(walk, path, issues, codes);
       if (result.kind === 'stop' || walk.mode !== 'all-errors') break;
     }
+
     return walk.issues.length === previous ? { value } : undefined;
   };
 
@@ -339,6 +365,7 @@ function compileChecks<Input, Context>(checks: Checks<Input, Context>) {
 
 function declarationList<Value>(items: readonly Value[]): Value[] {
   assertArray(items);
+
   return Array.from(items);
 }
 
@@ -381,6 +408,7 @@ export function child<Input extends object, Context, Value, Output>(
   clean?: FieldClean<Value, Context, Output>,
 ): Node<Input, Context, Value | Output> {
   const { evaluate, entries } = compiled(form);
+
   return checkedNode(checks, evaluate, entries, clean);
 }
 
@@ -400,6 +428,7 @@ export function list<Input, Context, Value, Output>(
 ): Node<readonly Input[], Context, Value[] | Output> {
   const { evaluate, entries } = compiled(item);
   if ('optional' in item || 'default' in item || 'required' in item) throw new DeclarationError();
+
   return checkedNode(
     checks,
     (items, walk, path) => readItems(evaluate, items, walk, path),
@@ -421,10 +450,13 @@ function readItems<Input, Context, Value>(
     walk.signal.throwIfAborted();
     const present = Object.hasOwn(items, index);
     if (!present || input === undefined) throw new DeclarationError();
+
     const result = evaluate(input, walk, [...path, index]);
     if (result) values.push(result.value);
+
     if (reachedFirstOverall(walk)) return undefined;
   }
+
   return previous === walk.issues.length ? { value: values } : undefined;
 }
 
@@ -435,10 +467,13 @@ function checkedNode<Input, Context, Value, Output, Path extends CatalogPath = n
   cleaner: FieldClean<Value, Context, Output> | undefined,
 ): Node<Input, Context, Value | Output, readonly [] | Path> {
   if (!isRecord(checks)) throw new DeclarationError();
+
   const checksPlan = compileChecks<Input, Context>(checks);
   const clean = cleaner?.run;
   if (cleaner !== undefined && typeof clean !== 'function') throw new DeclarationError();
+
   const codes = readCodes(cleaner === undefined ? [] : cleaner.codes);
+
   return {
     [engine]: {
       entries: [{ path: [], codes: [...checksPlan.codes, ...codes] }, ...entries],
@@ -446,13 +481,18 @@ function checkedNode<Input, Context, Value, Output, Path extends CatalogPath = n
         walk.signal.throwIfAborted();
         const checked = checksPlan.evaluate(input, walk, path);
         if (!checked) return undefined;
+
         walk.signal.throwIfAborted();
         const converted = convert(checked.value, walk, path);
         if (!converted || clean === undefined) return converted;
+
         const result = invoke(walk, path, (scope) => clean(converted.value, scope));
         if (!isRecord(result)) throw new DeclarationError();
+
         if (result.kind === 'accept') return checkAccept(result);
+
         addFieldIssues(walk, path, rejection(result), codes);
+
         return undefined;
       },
     },
@@ -463,8 +503,10 @@ function compiled<Input, Context, Output>(
   node: Node<Input, Context, Output>,
 ): Node<Input, Context, Output>[typeof engine] {
   if (!isRecord(node)) throw new DeclarationError();
+
   const plan = node[engine];
   if (plan === undefined) throw new DeclarationError();
+
   return plan;
 }
 
@@ -484,18 +526,26 @@ function readField<Input, Context, Value>(
 ): Step<NonNullable<Value> | Exclude<Value, undefined> | null> {
   if (!present) {
     if (definition.required !== undefined) walk.issues.push({ code: definition.required, path });
+
     if (definition.default === undefined) return undefined;
+
     const factory = definition.default;
     const value = invoke(walk, path, factory);
     if (value === undefined || (value === null && !definition.nullable)) throw new DeclarationError();
+
     return { value };
   }
+
   if (input === null) {
     if (definition.nullable) return { value: null };
+
     walk.issues.push({ code: definition.nullCode, path });
+
     return undefined;
   }
+
   if (input === undefined) throw new DeclarationError();
+
   return definition.node[engine].evaluate(input, walk, path);
 }
 
@@ -503,30 +553,38 @@ function fieldEntries<Input, Context, Value>(definition: Field<Input, Context, V
   const codes: string[] = [];
   if (definition.optional === true) {
     if ('required' in definition) throw new DeclarationError();
+
     if ('default' in definition && typeof definition.default !== 'function') throw new DeclarationError();
   } else {
     if ('default' in definition || 'optional' in definition) throw new DeclarationError();
+
     assertCode(definition.required);
     codes.push(definition.required);
   }
+
   if (definition.nullable === true) {
     if ('nullCode' in definition) throw new DeclarationError();
   } else {
     if ('nullable' in definition) throw new DeclarationError();
+
     assertCode(definition.nullCode);
     codes.push(definition.nullCode);
   }
+
   return [{ path: [], codes }, ...compiled(definition.node).entries];
 }
 
 function formPermissions(reports: readonly Report[], entries: readonly CatalogEntry[]): CatalogEntry[] {
   if (!Array.isArray(reports)) throw new DeclarationError();
+
   return Array.from(reports, (report: Report) => {
     if (!isRecord(report)) throw new DeclarationError();
+
     assertCode(report.code);
     const path = readPath(report.path, true);
     const valid = entries.some((entry) => matches(entry.path, path, true));
     if (!valid) throw new DeclarationError();
+
     return { path, codes: [report.code] };
   });
 }
@@ -539,6 +597,7 @@ function groupByPath<Item extends { readonly path: FormPath }>(items: readonly I
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
+
   return [...groups.values()];
 }
 
@@ -547,7 +606,9 @@ function materializeCatalog(
 ): { path: (string | number)[]; codes: string[] }[] {
   return groupByPath(entries).flatMap(([first, ...rest]) => {
     if (!first) return [];
+
     const codes = [...new Set([first, ...rest].flatMap((entry) => entry.codes))].sort();
+
     return codes.length === 0 ? [] : [{ path: [...first.path], codes }];
   });
 }
@@ -555,6 +616,7 @@ function materializeCatalog(
 function groupIssues<Path extends FormPath>(issues: readonly FormIssue<string, Path>[]): IssueGroup<Path>[] {
   return groupByPath(issues).flatMap((group) => {
     const first = group[0];
+
     return first ? [{ path: structuredClone(first.path), issues: structuredClone(group) }] : [];
   });
 }
@@ -566,24 +628,32 @@ function copyValue<Value>(value: Value): Value {
   // Clone the record references with the value so their copies can recover the null prototypes lost in cloning.
   const copy = structuredClone({ value, ownOnlyRecords });
   for (const record of copy.ownOnlyRecords) Object.setPrototypeOf(record, null);
+
   return copy.value;
 }
 
 function assertDetachable(value: unknown, seen: Set<object>, ownOnlyRecords: object[]): void {
   if (typeof value === 'symbol' || typeof value === 'function') throw new DeclarationError();
+
   if (!isRecord(value) || seen.has(value)) return;
+
   const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype === Date.prototype) {
     assertDate(value);
+
     return;
   }
+
   const array = Array.isArray(value);
   const expected = array ? Array.prototype : Object.prototype;
   if (prototype !== expected && prototype !== null) throw new DeclarationError();
+
   seen.add(value);
   if (!array && prototype === null) ownOnlyRecords.push(value);
+
   for (const key of Reflect.ownKeys(value)) {
     if (array && key === 'length') continue;
+
     assertDetachable(detachableProperty(value, key), seen, ownOnlyRecords);
   }
 }
@@ -592,6 +662,7 @@ function detachableProperty(value: object, key: PropertyKey): unknown {
   const property = Object.getOwnPropertyDescriptor(value, key);
   if (typeof key !== 'string' || property?.enumerable !== true || !('value' in property))
     throw new DeclarationError();
+
   return property.value;
 }
 
@@ -610,12 +681,15 @@ function partialFields<Key extends string>(
   partial: true | readonly Key[] | undefined,
 ): Set<Key> {
   if (partial === true) return new Set(keys);
+
   if (partial === undefined) return new Set();
+
   const declared = new Set(keys);
   const selected = new Set(declarationList(partial));
   for (const key of selected) {
     if (!declared.has(key)) throw new DeclarationError();
   }
+
   return selected;
 }
 
@@ -624,16 +698,21 @@ function directKeys<Key extends string>(declared: readonly Key[], fields: object
   const ownKeys = Reflect.ownKeys(fields);
   const distinct = new Set(keys);
   if (distinct.size !== keys.length || ownKeys.length !== keys.length) throw new DeclarationError();
+
   for (const key of keys) {
     if (typeof key !== 'string' || key === '*' || key === '') throw new DeclarationError();
+
     if (!Object.hasOwn(fields, key)) throw new DeclarationError();
   }
+
   return keys;
 }
 
 function failure(cause: unknown, signal: AbortSignal): FormOutcome<never, never> {
   if (signal.aborted && Object.is(cause, signal.reason)) return { kind: 'cancelled' };
+
   if (cause instanceof DeclarationError) return { kind: 'declaration-failed' };
+
   return new OperationalFailure(cause, signal);
 }
 
@@ -644,15 +723,19 @@ export function defineForm<Input extends object, Context, Values extends object,
   definition: Definition<Input, Context, Values, Output>,
 ): Form<Input, Context, Output> {
   if (!isRecord(definition)) throw new DeclarationError();
+
   if (!isRecord(definition.fields) || !isRecord(definition.clean)) throw new DeclarationError();
+
   const keys = directKeys<FieldKey<Input>>(definition.keys, definition.fields);
   const partial = partialFields(keys, definition.partial);
   const fields = keys.map((key) => {
     const field = { ...definition.fields[key] };
+
     return { key, field, entries: prefixEntries(key, fieldEntries(field)) };
   });
   const clean = definition.clean.run;
   if (typeof clean !== 'function') throw new DeclarationError();
+
   const structural: CatalogEntry[] = [{ path: [], codes: [] }, ...fields.flatMap(({ entries }) => entries)];
   const permissions = formPermissions(definition.clean.issues, structural);
   // Each compiled key stays paired with its typed field/child, and form-clean paths are checked against that shape.
@@ -660,6 +743,7 @@ export function defineForm<Input extends object, Context, Values extends object,
   const evaluate: Evaluate<Input, Context, Output> = (input, walk, path) => {
     walk.signal.throwIfAborted();
     if (!isRecord(input) || Array.isArray(input)) throw new DeclarationError();
+
     const previous = walk.issues.length;
     const values: Partial<Values> = {};
     Object.setPrototypeOf(values, null);
@@ -667,25 +751,33 @@ export function defineForm<Input extends object, Context, Values extends object,
       walk.signal.throwIfAborted();
       const present = Object.hasOwn(input, key);
       if (!present && partial.has(key)) continue;
+
       const result = readField(field, present, present ? input[key] : undefined, walk, [...path, key]);
       if (result) Object.defineProperty(values, key, { value: copyValue(result.value), enumerable: true });
+
       if (reachedFirstOverall(walk)) return undefined;
     }
     const result = invoke(walk, path, (scope) => clean(values, scope));
     if (!isRecord(result)) throw new DeclarationError();
+
     if (result.kind === 'accept') {
       const accepted = checkAccept(result);
+
       return walk.issues.length === previous ? accepted : undefined;
     }
+
     const approved = declaredIssues(rejection(result), (code, reported = []) => {
       const allowed = permissions.some((entry) => {
         const codeAllowed = entry.codes.includes(code);
+
         return codeAllowed && matches(entry.path, reported, true);
       });
       if (!allowed) throw new DeclarationError();
+
       return [...path, ...reported];
     });
     walk.issues.push(...(walk.mode === 'first-overall' ? approved.slice(0, 1) : approved));
+
     return undefined;
   };
 
@@ -700,13 +792,17 @@ export function defineForm<Input extends object, Context, Values extends object,
         if (walk.issues.length > 0) {
           // Paths in the shared walk come from compiled field/list segments or authorized form-clean reports.
           const issues = walk.issues as FormIssue<string, ShapePath<Input, number>>[];
+
           return { kind: 'invalid', issues, issuesByPath: groupIssues(issues) };
         }
+
         if (result) {
           const value = copyValue(result.value);
           signal.throwIfAborted();
+
           return { kind: 'valid', value };
         }
+
         throw new DeclarationError();
       } catch (cause) {
         return failure(cause, signal);

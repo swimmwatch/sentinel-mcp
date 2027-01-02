@@ -15,8 +15,109 @@ async function violatedRules(filePath: string, code: string, linter = eslint): P
   return results.flatMap(({ messages }) => messages.map(({ ruleId }) => ruleId));
 }
 
-const paddingRule = 'padding-line-between-statements';
-const paddingProbe = `export function readLabel(value: string): string {
+const paddingRule = '@stylistic/padding-line-between-statements';
+const runtimeLayoutPath = 'src/nested/layout-probe.ts';
+const guardChain = `export function readLabel(value: string): string {
+  const trimmed = value.trim();
+  const marker = trimmed.toLowerCase();
+  if (marker === 'unknown') {
+    return '';
+  } else if (marker === 'short') {
+    return '-';
+  } else {
+    value = trimmed;
+  }
+  const prefix = value.slice(0, 5);
+  const label = prefix.toUpperCase();
+  return label;
+}
+`;
+
+const wrappedCall = `function renderLabel(label: string, options: { maxLength: number }): string {
+  return label.slice(0, options.maxLength);
+}
+
+export function readPreview(maxLength: number): string {
+  return renderLabel('This deliberately long synthetic label shows that Prettier wraps a call without rewriting its arguments.', { maxLength });
+}
+`;
+
+const spacedChain = guardChain
+  .replace('  }\n  const prefix', '  }\n\n  const prefix')
+  .replace('  return label;', '\n  return label;');
+
+test('requires a gap after a complete runtime if chain and before a sibling return', async () => {
+  expect(await violatedRules(runtimeLayoutPath, guardChain)).toEqual([paddingRule, paddingRule]);
+
+  const withoutPadding = new ESLint({
+    overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [paddingRule]: 'off' } }],
+  });
+  expect(await violatedRules(runtimeLayoutPath, guardChain, withoutPadding)).toEqual([]);
+});
+
+test('formats runtime gaps with ESLint and call wrapping with Prettier, then stays byte-stable', async () => {
+  const prettierOptions = { ...(await resolveConfig(runtimeLayoutPath)), filepath: runtimeLayoutPath };
+
+  const layoutFixer = new ESLint({
+    fix: true,
+    fixTypes: ['layout'],
+    overrideConfig: tseslint.configs.disableTypeChecked,
+  });
+
+  const code = `${guardChain}\n${wrappedCall}`;
+  const [fixed] = await layoutFixer.lintText(code, { filePath: runtimeLayoutPath });
+  expect(fixed?.messages).toEqual([]);
+  const fixedCode = fixed?.output ?? code;
+  expect(fixedCode).toBe(`${spacedChain}\n${wrappedCall}`);
+
+  const expected = `${spacedChain}
+function renderLabel(label: string, options: { maxLength: number }): string {
+  return label.slice(0, options.maxLength);
+}
+
+export function readPreview(maxLength: number): string {
+  return renderLabel(
+    'This deliberately long synthetic label shows that Prettier wraps a call without rewriting its arguments.',
+    { maxLength },
+  );
+}
+`;
+  const formatted = await format(fixedCode, prettierOptions);
+  expect(formatted).toBe(expected);
+
+  const [repeated] = await layoutFixer.lintText(formatted, { filePath: runtimeLayoutPath });
+  expect(repeated?.messages).toEqual([]);
+  expect(repeated?.output).toBeUndefined();
+  expect(await format(repeated?.output ?? formatted, prettierOptions)).toBe(expected);
+});
+
+test('allows optional gaps before runtime ifs and no gaps against braces', async () => {
+  expect(await violatedRules(runtimeLayoutPath, spacedChain)).toEqual([]);
+  const optionalGap = spacedChain.replace('  if (marker', '\n  if (marker');
+  expect(await violatedRules(runtimeLayoutPath, optionalGap)).toEqual([]);
+
+  const terminalIf = `export function keepLabel(value: string, publish: (label: string) => void): void {
+  if (value) {
+    publish(value.trim());
+    publish(value.toUpperCase());
+  }
+}
+`;
+  expect(await violatedRules(runtimeLayoutPath, terminalIf)).toEqual([]);
+});
+
+test.each([
+  [
+    'a compact if',
+    `export function preferLabel(result: string): string {
+  if (!result) return 'default';
+  return result;
+}
+`,
+  ],
+  [
+    'a try statement',
+    `export function readLabel(value: string): string {
   let result: string;
   try {
     result = value.trim();
@@ -25,74 +126,28 @@ const paddingProbe = `export function readLabel(value: string): string {
   }
   return result;
 }
-
-export function wrapLabel(value: string): { value: string } {
+`,
+  ],
+  [
+    'a multiline declaration',
+    `export function wrapLabel(value: string): { value: string } {
   const result = {
     value,
   };
   return result;
 }
-`;
-
-test('adds only the missing runtime return gaps and keeps them after Prettier', async () => {
-  const filePath = 'src/nested/layout-probe.ts';
-  const prettierOptions = { ...(await resolveConfig(filePath)), filepath: filePath };
-  const formatted = await format(paddingProbe, prettierOptions);
-  expect(formatted).toBe(paddingProbe);
-  expect(await violatedRules(filePath, formatted)).toEqual([paddingRule, paddingRule]);
-
-  const withoutPadding = new ESLint({
-    overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [paddingRule]: 'off' } }],
-  });
-  expect(await violatedRules(filePath, formatted, withoutPadding)).toEqual([]);
-
-  const layoutFixer = new ESLint({
-    fix: true,
-    fixTypes: ['layout'],
-    overrideConfig: tseslint.configs.disableTypeChecked,
-  });
-  const [fixed] = await layoutFixer.lintText(formatted, { filePath });
-  const expected = paddingProbe
-    .replace('  }\n  return result;', '  }\n\n  return result;')
-    .replace('  };\n  return result;', '  };\n\n  return result;');
-  const fixedCode = fixed?.output ?? formatted;
-  expect(fixed?.messages).toEqual([]);
-  expect(fixedCode).toBe(expected);
-
-  const reformatted = await format(fixedCode, prettierOptions);
-  expect(reformatted).toBe(expected);
-  const [repeated] = await layoutFixer.lintText(reformatted, { filePath });
-  expect(repeated?.messages).toEqual([]);
-  expect(repeated?.output).toBeUndefined();
-});
-
-test('allows compact guards and returns outside the two runtime statement pairs', async () => {
-  const code = `export function readLabel(value: string): string {
-  if (!value) return '';
-  const trimmed = value.trim();
-  if (trimmed.length > 12) {
-    return trimmed.slice(0, 12);
-  }
-  return trimmed;
-}
-
-export function wrapLabel(value: string): string {
-  const result = {
-    value,
-  };
-  const copy = result.value;
-  return copy;
-}
-
-export const simple = (value: string): string => value.trim();
-`;
-  expect(await violatedRules('src/nested/layout-probe.ts', code)).toEqual([]);
+`,
+  ],
+])('requires just one gap before a return following %s in runtime code', async (_statement, code) => {
+  expect(await violatedRules(runtimeLayoutPath, code)).toEqual([paddingRule]);
+  const padded = code.replace('  return result;', '\n  return result;');
+  expect(await violatedRules(runtimeLayoutPath, padded)).toEqual([]);
 });
 
 test.each(['scripts/ci/layout-probe.ts', 'tests/unit/layout-probe.ts'])(
-  'leaves the same missing return gaps alone in %s',
+  'leaves the same missing statement gaps alone in %s',
   async (filePath) => {
-    expect(await violatedRules(filePath, paddingProbe)).toEqual([]);
+    expect(await violatedRules(filePath, guardChain)).toEqual([]);
   },
 );
 

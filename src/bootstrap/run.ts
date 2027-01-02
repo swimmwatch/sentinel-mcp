@@ -9,5 +9,6 @@ type Mode =
 
 export function run(mode: Mode, log: Log, signal: AbortSignal): Promise<void> {
   if (mode.kind === 'http') return serveHttp({ configuration: mode.configuration, log, signal });
+
   return runStdio(mode.streams, log, signal);
 }

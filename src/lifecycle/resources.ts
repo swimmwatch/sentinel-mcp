@@ -38,6 +38,7 @@ async function releaseAll(releases: readonly Release[], timeoutMs: number): Prom
     }
   }
   clearTimeout(timer);
+
   return errors;
 }
 
@@ -65,5 +66,6 @@ export async function withResources(
 
   const cleanupErrors = await releaseAll(releases, cleanupTimeoutMs);
   if (cleanupErrors.length > 0) throw new CleanupError([...failures, ...cleanupErrors]);
+
   if (failures.length > 0) throw failures[0];
 }
