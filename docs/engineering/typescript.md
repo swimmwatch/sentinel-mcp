@@ -74,7 +74,7 @@ These rules apply to new and changed code, including tests and scripts. Do not r
   }
   ```
 
-- Apply the two layout steps with `npm run format`: runtime ESLint layout-only fixes, then Prettier. Review the diff. `npm run lint` and `npm run format:check` are non-mutating and check different parts of the layout. Prettier alone does not insert the required sibling separators. See [Stylistic statement padding](https://eslint.style/rules/padding-line-between-statements) and [Prettier's rationale](https://prettier.io/docs/rationale.html#empty-lines).
+- Apply the two layout steps with `npm run format`: the [runtime format runner](../../scripts/format-runtime.ts) fixes only the statement-padding rule, then Prettier formats the files. Review the diff. Other lint diagnostics remain the job of `npm run lint` and do not block these fixes on parseable code. The runner stops before writing if it cannot parse or configure the candidate. `npm run format:check` is non-mutating and checks Prettier only. See [Stylistic statement padding](https://eslint.style/rules/padding-line-between-statements) and [Prettier's rationale](https://prettier.io/docs/rationale.html#empty-lines).
 - For a wrapped call, keep each argument's role clear. Prefer a named value over a nested pipeline in an argument. For example, Prettier keeps the named options together even when the other argument must wrap:
 
   ```ts
