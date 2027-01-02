@@ -8,9 +8,9 @@ import {
   readConfiguration,
   readHttpConfiguration,
 } from '#src/configuration/read';
-import { createLogger, logLevels } from '#src/logger';
+import { createLogger, logLevels } from '#src/diagnostics/logger';
+import { CleanupError } from '#src/lifecycle/resources';
 import { metadata } from '#src/metadata';
-import { CleanupError } from '#src/resources';
 
 interface CommandContext {
   readonly args: readonly string[];

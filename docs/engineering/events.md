@@ -18,7 +18,7 @@ The [in-memory Events tests](../../tests/integration/events.test.ts) use the sam
 - Send references and a short summary. Offer a tool that reads the details with its own access check. A webhook body may not exceed 256 KiB.
 - Treat watcher text as data. Never put instructions for the model into a payload.
 - A lost source, a restart or an unavailable script is not an event of the observed object. Report the gap as a gap.
-- Do not tie a process or a file to `onUnsubscribe`. SDK 2.6.0 does not call it for a polling client that disconnects. Own such resources through [withResources](../../src/resources.ts).
+- Do not tie a process or a file to `onUnsubscribe`. SDK 2.6.0 does not call it for a polling client that disconnects. Own such resources through [withResources](../../src/lifecycle/resources.ts).
 
 ## Reaching Dot
 

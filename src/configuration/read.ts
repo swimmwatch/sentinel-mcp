@@ -1,4 +1,4 @@
-import { type LogLevel, logLevels } from '#src/logger';
+import { type LogLevel, logLevels } from '#src/diagnostics/logger';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
 
 export const logLevelVariable = 'SENTINEL_MCP_LOG_LEVEL';

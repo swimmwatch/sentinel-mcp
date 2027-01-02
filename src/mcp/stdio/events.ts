@@ -1,5 +1,5 @@
 import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
-import type { Log } from '#src/logger';
+import type { Log } from '#src/diagnostics/logger';
 
 /** Create the empty Events registry for the stdio adapter. */
 export function createEvents(log: Log): EventsExtension {

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ConfigurationError, readConfiguration } from '@/configuration/read.js';
-import { logLevels } from '@/logger.js';
+import { logLevels } from '@/diagnostics/logger.js';
 
 test('uses info when the level is not set', () => {
   expect(readConfiguration({})).toEqual({ logLevel: 'info' });

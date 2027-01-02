@@ -1,10 +1,10 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
-import type { Log } from '#src/logger';
+import type { Log } from '#src/diagnostics/logger';
+import { type ResourceScope, withResources } from '#src/lifecycle/resources';
 import { createHttpBoundary, type HttpMcpDispatch } from '#src/mcp/http/admission';
 import { createHttpMcp } from '#src/mcp/http/dispatch';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
-import { type ResourceScope, withResources } from '#src/resources';
 
 const component = 'http';
 const loopback = '127.0.0.1';

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { CleanupError, type Release, withResources } from '@/resources.js';
+import { CleanupError, type Release, withResources } from '@/lifecycle/resources.js';
 
 const timeoutMs = 1000;
 

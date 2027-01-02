@@ -1,6 +1,6 @@
 import type { Writable } from 'node:stream';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import type { Log } from '#src/logger';
+import type { Log } from '#src/diagnostics/logger';
 import { serve } from '#src/mcp/stdio/connection';
 import { createEvents } from '#src/mcp/stdio/events';
 

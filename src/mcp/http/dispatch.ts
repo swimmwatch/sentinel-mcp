@@ -11,11 +11,11 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
-import type { Log } from '#src/logger';
+import type { Log } from '#src/diagnostics/logger';
+import type { Release } from '#src/lifecycle/resources';
 import type { HttpMcpDispatch } from '#src/mcp/http/admission';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
-import { metadata } from '#src/metadata';
-import type { Release } from '#src/resources';
+import { mcpIdentity } from '#src/metadata';
 
 const maxRequestBodySize = 1024 * 1024;
 const protocolVersion = '2026-07-28';
@@ -174,9 +174,8 @@ export function createHttpMcp(
     })(request);
   const reportFailure = () => reportMcpError(log, true);
   const logger = {};
-  const identity = { name: metadata.name, title: 'Sentinel MCP', version: metadata.version };
   const handler = createMcpHandler(
-    () => new McpServer(identity, { logger, supportedProtocolVersions: [protocolVersion] }),
+    () => new McpServer(mcpIdentity, { logger, supportedProtocolVersions: [protocolVersion] }),
     { legacy: 'reject', maxRequestBodySize, logger },
   );
   const handle = toNodeHandler(

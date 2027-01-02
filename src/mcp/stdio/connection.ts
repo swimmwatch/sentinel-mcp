@@ -1,9 +1,9 @@
 import { McpServer, type ServerCapabilities, type Transport } from '@modelcontextprotocol/server';
 import type { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import type { Log } from '#src/logger';
-import { metadata } from '#src/metadata';
-import { withResources } from '#src/resources';
+import type { Log } from '#src/diagnostics/logger';
+import { withResources } from '#src/lifecycle/resources';
+import { mcpIdentity } from '#src/metadata';
 
 const component = 'server';
 const cleanupTimeoutMs = 5000;
@@ -17,11 +17,10 @@ interface ServerOptions {
 
 /** Tools and event types are added when the watcher specification defines them. */
 function createServer(events: EventsExtension, era: 'legacy' | 'modern'): McpServer {
-  const identity = { name: metadata.name, title: 'Sentinel MCP', version: metadata.version };
   // Dot looks for `capabilities.events`, which the SDK does not set. Older revisions must not
   // see it, because the SDK refuses event requests on them.
   const capabilities: ServerCapabilities & { events?: object } = era === 'modern' ? { events: {} } : {};
-  return new McpServer(identity, { capabilities, extensions: [events] });
+  return new McpServer(mcpIdentity, { capabilities, extensions: [events] });
 }
 
 /** Serve one stdio client until it disconnects or the signal aborts, then release everything. */

@@ -1,4 +1,4 @@
-import type { Log } from '#src/logger';
+import type { Log } from '#src/diagnostics/logger';
 import { serveHttp } from '#src/mcp/http/run-http';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { runStdio, type StdioStreams } from '#src/mcp/stdio/run-stdio';

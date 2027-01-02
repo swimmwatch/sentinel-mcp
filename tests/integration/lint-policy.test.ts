@@ -12,7 +12,7 @@ async function violatedRules(filePath: string, code: string): Promise<(string | 
 
 test.each([
   ['src/probe.ts', "import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n"],
-  ['src/nested/probe.ts', "import { value } from '#src/logger';\nexport const copy = value;\n"],
+  ['src/nested/probe.ts', "import { value } from '#src/diagnostics/logger';\nexport const copy = value;\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
