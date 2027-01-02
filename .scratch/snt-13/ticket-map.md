@@ -1,6 +1,6 @@
 # SNT-13 ticket map
 
-Source: [approved specification](spec.md#implementation-decisions) at `ddad1574b7d1f7b1a5fa40e1b96dccb4c3248bad` and the [Prepare decisions](task.md#prepare-owner-decisions). Dot approved that scope before Cut. These are local tickets, not GitHub issues. The division is published for Dot to read; no group starts before that read and approval.
+Source: [approved specification](spec.md#implementation-decisions) originally at `ddad1574b7d1f7b1a5fa40e1b96dccb4c3248bad`, the [Prepare decisions](task.md#prepare-owner-decisions) and the [SNT-65 handoff](spec.md#snt-65-handoff-for-remaining-operations) approved for the parent card. These are local tickets, not GitHub issues. G1 is complete; Dot must verify the adaptation before starting G2. No dependency edges change.
 
 | Group | Ticket | Blocked by | Observable result |
 | --- | --- | --- | --- |
@@ -15,9 +15,10 @@ Integrate G1 → G2 → G3 → G4. In G1, 01 owns only package metadata and its 
 
 ## Shared boundaries
 
-- **One database owner.** 02 establishes explicit selection, private/exclusive access, storage readiness, and one internal write/transaction boundary that reports failures without acknowledging mutations. 03 installs startup migrations there and freezes the schema and internal interface before G3: subscriptions, a durable generation allocation independent of any one live row, and a distinct persisted revocation cutoff. Cancellation and revocation end stored subscriptions consistently; expiry alone never reactivates a record. 04 and 05 use that store and transaction boundary, not a second connection in a running core. The stopped-core command in 05 uses the same opener in existing-only, no-migration mode.
+- **One database owner.** 02 establishes explicit selection, private/exclusive access, storage readiness and a sealed synchronous write scope. 03 adds validated startup migrations, freezes schema and internal interfaces for subscriptions, generation allocation and the distinct revocation cutoff, and distinguishes committed, known-not-committed and unknown outcomes. Damaged or unknown state must not be changed or treated as empty. 04 and 05 use the same authoritative connection/transaction boundary, not a second store; 05 opens it in existing-only, no-migration mode for the stopped-core command. After an unknown outcome no affected work or mutation retries until verified recovery and authoritative reread.
 - **One owner gate.** 05 extends the existing bearer check before MCP body access. `events/list`, `events/subscribe` and `events/unsubscribe` in 06 go through the same gate as discovery; metadata stays token-free. Readiness from 02 and 03 continues to control MCP admission; a storage mutation failure reported through the shared boundary marks the running core not ready.
 - **One SDK boundary.** 04 adapts the canonical local state to the pinned SDK webhook store contract. 06 reuses it with one registry for the HTTP core and one Events compatibility adapter. The shipped path never opens callback traffic; only the in-process SDK fixture returns synthetic challenge outcomes. No test route, trusted-origin exception, production sender, or second store is introduced. Use no event emission, queue or tool.
+- **One application owner per operation.** Adapters decode strict DTOs; services own applicable Forms and the cleaned-only typed write ports. State checks receive narrow reads and run with the dependent write and native constraints in the same transaction. The native adapter owns SQL and row translation. 04 owns actual subscription input/cleaning; 05 does not invent a Form for a fieldless command; 06 owns HTTP DTO and protocol mapping, not service validation. Integrate named import edges and their witnesses with their first real consumers; parallel tickets do not each edit a common graph or bootstrap file.
 
 ## Coverage and gates
 
@@ -28,7 +29,7 @@ Integrate G1 → G2 → G3 → G4. In G1, 01 owns only package metadata and its 
 | SNT-13-03 | 04: committed subscription lifecycle, expiry, generation, TTL and rotation across reopen. |
 | SNT-13-04 | 04: real SDK subscription with only synthetic challenge I/O. 06: authorized discovery and descriptor, pre-SDK rejection, verification error mapping and idempotent unsubscribe. |
 | SNT-13-05 | 05: atomic termination and persisted cutoff, refusal cases, access before/after restart. 06: protected Events goes through the same gate with pre-revocation credentials refused. |
-| SNT-13-06 | 02: lifecycle/readiness/ownership. 03: startup failure and private copy. 04–05: failed writes and no success, without damage to committed state. 06: redacted protocol behavior and final integrated check. |
+| SNT-13-06 and SNT-65 handoff | 02: lifecycle/readiness/ownership. 03: validated formats, private copy and native outcome evidence for the shared boundary. 04–05: actual state checks and related writes in one transaction on native SQLite, cleaned-only input when applicable, preservation after failures and a fence after uncertainty. 06: strict HTTP DTO and redacted protocol behavior. |
 
 Before a later ticket handoff, run the focused checks it names and `ticket-self-check`. For each integrated group, review the combined diff, run the existing offline `npm run check` and the workflow's Git whitespace and Conventional Commit checks. Use fresh spec and standards review and the required whole-Task review after G4. The range ticket plans only root engine metadata, not dependency or workflow changes; the online checks conditional on those changes are not triggered by this plan. No scope for dependency or workflow changes, online checks or execution of external code is added here. Hosted `required` belongs to the later pull request, not Cut.
 
