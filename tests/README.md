@@ -20,7 +20,7 @@ Vitest uses separate worker processes for test files. The local cap is four or t
 
 ## Coverage
 
-The thresholds are 85% for statements, lines and functions and 75% for branches. The server has no tools, so a high score says nothing about watcher functionality. Distribution tests run outside the coverage pass.
+The thresholds are 85% for statements, lines and functions and 75% for branches. The only tool records a test Event, so a high score says nothing about watcher functionality or delivery. Distribution tests run outside the coverage pass.
 
 ## Writing tests
 
