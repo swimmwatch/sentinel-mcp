@@ -32,7 +32,7 @@
 | Work | Provider | Model | Reasoning effort | Evidence |
 | --- | --- | --- | --- | --- |
 | Ordinary | `openai-codex` | `gpt-6.2-sol` | `high` | Confirmed selection; catalog checked |
-| Complex | `openai-codex` | `gpt-6.2-sol` | `xhigh` | Catalog checked; select before Prepare |
+| Complex | `openai-codex` | `gpt-6.2-sol` | `xhigh` | Catalog checked; actual selection confirmed by Dot before Prepare |
 | Implementer | `openai-codex` | `gpt-6.2-sol` | `high` | Catalog checked; request on each call |
 | Researcher | `openai-codex` | `gpt-6.1-terra` | `medium` | Catalog checked; request on each call |
 | Reviewer | `openai-codex` | `gpt-6.2-sol` | `xhigh` | Catalog checked; request on each call |
@@ -40,10 +40,19 @@
 
 Pass `provider`, `model`, and `reasoning_effort` together on every subagent call. No subagent was started at Claim.
 
+## Prepare: facts, decisions and limits
+
+- Required inputs: the [exact 89-row card matrix](source-matrix.md), [DSL-61 A01–A44](dsl-61-evidence.md) and [DSL-54 T01–T45](dsl-54-evidence.md). IDs, order, owner and check fields, section hash, and joins to the pinned source traces were verified. Source corrections and the original review/check limits remain attached; no source is treated as production acceptance.
+- The [Prepare decisions and facts](prepare.md) map all 11 existing modules and name the internal future entry points and directional import checks. They separate preserved CLI, stdio and HTTP behavior, actual seams and future owner obligations. SNT-13's published checkpoint records G1 complete; G2+ is held until the SNT-65 merge and SNT-13's own adaptation. SNT-14/15 retain event/queue and send/retry. No code change, generic repository or new capability is part of Prepare.
+- Automatic decisions use the narrow, reversible option: one composition point, feature-owned transport interfaces, one ESLint policy in the existing gate and tests at genuine seams. Keep the existing public contract and security policies; no new owner decision is open. SNT-13's exact real callback rule is outside this Task and stays closed there. No new glossary entry or architecture decision record was needed for the planning artifact itself.
+- Existing baseline checks passed: `npm run check:static`, 44 focused local tests, and 7 offline installed stdio checks (4 outside that selection). No live service, HTTP probe, external account, database, watcher execution, access check or deployment. The later full acceptance of the changed architecture is pending; these checks only establish a baseline.
+- Prepare used two source researchers (`openai-codex/gpt-6.1-terra`, `medium`) and one Prepare reviewer (`openai-codex/gpt-6.2-sol`, `xhigh`); no code implementer or simple subagent. All launches explicitly set provider, model and reasoning effort.
+
 ## Next step
 
-[Prepare](../../docs/agents/workflow/steps.md#prepare), complex, is not started. At Prepare, capture the complete source matrix (all 89 rows, with references and applicability, reason, check, and owner) as a required input in this Task's own `.scratch/snt-65/` artifacts, not in product code. Account for all rows against the pinned sources and Sentinel before Specify. No open owner decision blocks Claim.
+Prepare stops at this record and its evidence. [Specify](../../docs/agents/workflow/steps.md#specify) is next; it was not started. No ticket was cut and no code was implemented.
 
 ## Comments
 
 - 2027-01-02: Verified the issue, first ready position, no blockers, free branch name and 2 active runs against the limit of 5; recorded the Claim and its scope.
+- 2027-01-02: Prepared and cross-checked the 89-row input, proposed the ownership and import map, recorded future storage and delivery obligations, and checked the unchanged local baseline. No open question blocks Specify.
