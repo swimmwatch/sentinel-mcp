@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Spec ownership, compatibility and distribution](../spec.md#L40-L66), [installed acceptance](../spec.md#L93-L99), [Prepare command/bootstrap map](../prepare.md#L13-L29), [base CLI](../../../src/cli.ts#L1-L28), [base command](https://github.com/swimmwatch/sentinel-mcp/blob/a5a0cef507eb71ac52de5bb8c96acc479bc0cab0/src/command.ts#L18-L103), [base configuration](../../../src/configuration.ts#L16-L54), [command cases](../../../tests/integration/command.test.ts#L38-L111), [base archive/activation](https://github.com/swimmwatch/sentinel-mcp/blob/a5a0cef507eb71ac52de5bb8c96acc479bc0cab0/tests/e2e/package.test.ts#L63-L111) and [base shutdown](https://github.com/swimmwatch/sentinel-mcp/blob/a5a0cef507eb71ac52de5bb8c96acc479bc0cab0/tests/e2e/package.test.ts#L216-L243). Matrix: A03, A11; AC1 ownership and AC2 behavior.
 
@@ -18,10 +18,10 @@
 
 ## Acceptance criteria
 
-- [ ] One bootstrap accepts the real normalized stdio/HTTP choice with typed settings or streams, diagnostic sink and stop signal, and starts only the selected adapter. It does not import provider/SDK internals or make domain decisions.
-- [ ] Help/version and invalid arguments do not start either transport; normal serving validates the chosen mode once. Output, precedence, default stdio, explicit HTTP, settings, exit codes, stdout/stderr and leak fallback remain unchanged.
-- [ ] The actual locked offline-installed binary retains archive/bin/exports behavior, unchanged identity, the empty production modern stdio Events list and stable redacted invalid-setting refusal. Existing installed HTTP activation and stop tests remain in the suite.
-- [ ] All named callers compile and the old command source path is gone. The final package tests use its compiled declared binary, not a source alias or a compatibility barrel.
+- [x] One bootstrap accepts the real normalized stdio/HTTP choice with typed settings or streams, diagnostic sink and stop signal, and starts only the selected adapter. It does not import provider/SDK internals or make domain decisions.
+- [x] Help/version and invalid arguments do not start either transport; normal serving validates the chosen mode once. Output, precedence, default stdio, explicit HTTP, settings, exit codes, stdout/stderr and leak fallback remain unchanged.
+- [x] The actual locked offline-installed binary retains archive/bin/exports behavior, unchanged identity, the empty production modern stdio Events list and stable redacted invalid-setting refusal. Existing installed HTTP activation and stop tests remain in the suite.
+- [x] All named callers compile and the old command source path is gone. The final package tests use its compiled declared binary, not a source alias or a compatibility barrel.
 
 ## Rule-to-test self-check
 
@@ -37,3 +37,9 @@
 | Exact selected build context and intermediate documentation | Coordinator owns the [allowlist](../../../.dockerignore), [interim import guidance](../../../docs/engineering/imports.md) and [checklist path](../../../docs/agents/workflow/refactoring-checklist.md). | Compare the exact context to the runtime tree and compile just those inputs offline. This is not an image build or a deployment check. |
 
 Focused ticket receipts: command integration 10/10; typecheck exit 0; offline installed package 13/13; existing HTTP, Events, configuration, resource and lint-policy cases 102/102; scoped ESLint, Prettier and Git checks exit 0. Both new installed observations also passed on the pre-move runtime as conservation checks. An initial wrapper returned 1 after the test program passed because its owned temporary directory contained the Node compile cache; the repeat with that cache disabled passed. Full group and independent review results are separate.
+
+## Resolution
+
+Checked candidate `4b2cf2794b1a0e3bbf5a7b7da9228a0c02902fef` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`. The [installed stdio lifecycle](../../../tests/e2e/package.test.ts#L245-L294) now bounds reply and exit waits and awaits confirmed child close; the [invalid setting and modern discovery cases](../../../tests/e2e/package.test.ts#L297-L339) use a hard timeout and the existing discovery fixture. Historical e2e cases are unchanged at lines 57–243. These were test-harness corrections, not product behavior changes. Exceptional helper paths were verified by review without separate fault injection.
+
+After the corrections, `npm run check` exited 0 (249 unit/integration and 13 distribution tests, no Linux skips); Git whitespace and Conventional Commit checks exited 0. The filtered 13-source plus four package/build-input compile passed offline (`npm ci --offline --ignore-scripts --no-audit --no-fund` and `npm run build`, both exit 0). Both original reviewers confirmed no findings remain. [The G1 record](../task.md#g1-one-bootstrap-for-the-existing-modes) gives scope, evidence and cleanup. G2 is not started.
