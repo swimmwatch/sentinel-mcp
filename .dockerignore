@@ -15,6 +15,7 @@
 !src/lifecycle/resources.ts
 !src/mcp/http/admission.ts
 !src/mcp/http/dispatch.ts
+!src/mcp/http/events.ts
 !src/mcp/http/run-http.ts
 !src/mcp/http/settings.ts
 !src/mcp/http/webhook-store.ts

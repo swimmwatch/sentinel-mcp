@@ -3,8 +3,11 @@ import type { Log } from '#src/diagnostics/logger';
 import { CleanupError, withResources } from '#src/lifecycle/resources';
 import { serveHttp } from '#src/mcp/http/run-http';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
+import { createWebhookStore } from '#src/mcp/http/webhook-store';
 import { runStdio, type StdioStreams } from '#src/mcp/stdio/run-stdio';
 import { openSubscriptionDatabase } from '#src/storage/subscription-database';
+import { sqliteSubscriptions } from '#src/storage/subscription-operations';
+import { createSubscriptionService } from '#src/subscriptions/service';
 
 type Mode =
   | { readonly kind: 'stdio'; readonly streams: StdioStreams }
@@ -48,9 +51,15 @@ export function run(mode: Mode, log: Log, signal: AbortSignal): Promise<void> {
   if (mode.kind === 'http') {
     const { configuration } = mode;
     const openStorage = () => {
-      const { close, isReady, readAccessCutoff } = openSubscriptionDatabase(configuration.databasePath);
+      const store = openSubscriptionDatabase(configuration.databasePath);
+      const { close, isReady, readAccessCutoff } = store;
+      const subscriptions = createSubscriptionService(
+        sqliteSubscriptions(store),
+        configuration.ownerSubject,
+        signal,
+      );
 
-      return { close, isReady, readAccessCutoff };
+      return { close, isReady, readAccessCutoff, webhookStore: createWebhookStore(subscriptions) };
     };
 
     return serveHttp({ configuration, log, openStorage, signal });

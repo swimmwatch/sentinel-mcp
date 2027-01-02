@@ -116,7 +116,15 @@ test('one readiness decision fences MCP after a failure in the injected store', 
     openStorage() {
       const store = openSubscriptionDatabase(settings.databasePath);
       opened.resolve(store);
-      return { close: store.close, isReady: store.isReady, readAccessCutoff: store.readAccessCutoff };
+      const unexpected = () => {
+        throw new Error('Health must not use subscription state');
+      };
+      return {
+        close: store.close,
+        isReady: store.isReady,
+        readAccessCutoff: store.readAccessCutoff,
+        webhookStore: { get: unexpected, put: unexpected, delete: unexpected, listByName: unexpected },
+      };
     },
   });
   try {

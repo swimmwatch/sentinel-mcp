@@ -1,6 +1,6 @@
 # Sentinel MCP
 
-Sentinel MCP is intended to run deterministic watcher scripts in isolation and deliver validated events to Dot. The `sentinel-mcp` command serves MCP over stdio by default and supports explicit, owner-only HTTP on loopback. It offers no tools. [MCP Events](docs/engineering/events.md) is wired into the server without event types. There is no script executor, live delivery to Dot or security sandbox yet.
+Sentinel MCP is intended to run deterministic watcher scripts in isolation and deliver validated events to Dot. The `sentinel-mcp` command serves MCP over stdio by default and supports explicit, owner-only HTTP on loopback. It offers no tools. The stdio [MCP Events](docs/engineering/events.md) list is empty; authorized HTTP clients can discover `server.test`, but callback destinations remain closed. There is no script executor, live delivery to Dot or security sandbox yet.
 
 ## Verify the workspace
 
@@ -31,6 +31,8 @@ Run `npm start -- --help` for the HTTP settings. Once those settings are supplie
 Set `SENTINEL_MCP_DATABASE_PATH` to an absolute path on a local disk in an existing private directory controlled by the account that runs the server. Keep the database and its SQLite side files together. On POSIX, use the directory's canonical path and ancestors that other accounts cannot replace; the server checks the path and permissions. On Windows, the operator must configure directory access permissions. Only one core can own the database at a time. Default stdio, help and version do not open it.
 
 The MCP listener serves OAuth protected-resource metadata without a token. Only a verified bearer access token for the configured owner, resource and scope can reach `/mcp`. The header checks run before body access; the request body limit is 1 MiB and the limit on active exchanges is 16. HTTP discovery uses MCP revision `2026-07-28`, without sessions or an older handshake bridge.
+
+The single `server.test` descriptor is webhook-only. It has no filter or replay, and its payload schema accepts only a server-generated `summary` string. The same owner gate protects Events discovery and requests. No callback address is approved in this build, so callback-bearing requests are refused before contacting any destination or using subscription state. The server sends no event.
 
 On the health port, `GET /healthz` reports liveness. `GET /readyz` reports local admission readiness only after the database and both listeners are open; it does not check the provider. On stop, readiness falls and admission closes before active work drains. HTTP cleanup uses the shared five-second deadline and releases the database last. SQLite does not wait on a competing lock, but the deadline cannot interrupt synchronous filesystem I/O. The [MCP server rules](docs/engineering/mcp-server.md#streamable-http) describe the acceptance scenarios; tests use synthetic inputs on loopback, not a live sign-in or deployment.
 

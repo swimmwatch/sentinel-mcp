@@ -10,10 +10,12 @@ import {
   requireBearerAuth,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/server';
+import type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import type { Log } from '#src/diagnostics/logger';
 import type { Release } from '#src/lifecycle/resources';
 import type { HttpMcpDispatch } from '#src/mcp/http/admission';
+import { createHttpEvents, publicEventsError } from '#src/mcp/http/events';
 import type { HttpConfiguration } from '#src/mcp/http/settings';
 import { mcpIdentity } from '#src/metadata';
 
@@ -62,7 +64,7 @@ async function redactMcpError(response: Response, log: Log): Promise<Response> {
           message: 'Unsupported protocol version',
           data: { supported: [protocolVersion], requested: publicRequestedRevision(body.error.data) },
         }
-      : { code, message: 'MCP request rejected' };
+      : (publicEventsError(body.error) ?? { code, message: 'MCP request rejected' });
   const headers = new Headers(response.headers);
   headers.delete('content-length');
   const sanitized = Response.json(
@@ -168,6 +170,7 @@ export function createHttpMcp(
   { issuer, jwksUrl, ownerSubject, resource, scope }: HttpConfiguration,
   log: Log,
   readAccessCutoff: () => number | null,
+  webhookStore: WebhookSubscriptionStore,
 ) {
   const lifetime = new AbortController();
   const keys = createRemoteJWKSet(new URL(jwksUrl), {
@@ -213,8 +216,9 @@ export function createHttpMcp(
   const reportFailure = () => reportMcpError(log, true);
   const logger = {};
   const identity = { ...mcpIdentity };
+  const events = createHttpEvents(webhookStore, ownerSubject);
   const handler = createMcpHandler(
-    () => new McpServer(identity, { logger, supportedProtocolVersions: [protocolVersion] }),
+    () => new McpServer(identity, { ...events, logger, supportedProtocolVersions: [protocolVersion] }),
     { legacy: 'reject', maxRequestBodySize, logger },
   );
   const handle = toNodeHandler(
