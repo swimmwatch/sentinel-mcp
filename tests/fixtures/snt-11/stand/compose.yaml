@@ -1,0 +1,64 @@
+x-control: &control
+  image: ${SNT11_NODE_IMAGE:?select the already-local, digest-pinned Node image}
+  pull_policy: never
+  user: '65534:65534'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 128m
+  cpus: 0.5
+  labels:
+    org.sentinel-mcp.fixture: snt11-02
+  volumes:
+    - type: bind
+      source: ./control.mjs
+      target: /fixture/control.mjs
+      read_only: true
+      bind:
+        create_host_path: false
+  entrypoint: [node, /fixture/control.mjs]
+
+x-observer: &observer
+  <<: *control
+  healthcheck:
+    test: [CMD, node, /fixture/control.mjs, ready]
+    interval: 1s
+    timeout: 2s
+    retries: 5
+
+services:
+  peer:
+    <<: *observer
+    command: [observe, inside]
+    networks:
+      inside:
+        aliases: [peer.snt11.invalid]
+  inside-probe:
+    <<: *control
+    command: [probe, inside]
+    networks: [inside]
+  outside-observer:
+    <<: *observer
+    command: [observe, outside]
+    networks:
+      outside:
+        aliases: [observer.snt11.invalid]
+  outside-control:
+    <<: *control
+    command: [probe, outside]
+    networks: [outside]
+
+x-private-bridge: &private-bridge
+  driver: bridge
+  internal: true
+  enable_ipv6: true
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+    com.docker.network.bridge.gateway_mode_ipv6: isolated
+  labels:
+    org.sentinel-mcp.fixture: snt11-02
+
+networks:
+  inside: *private-bridge
+  outside: *private-bridge
