@@ -16,6 +16,7 @@ These rules apply to new and changed code, including tests and scripts. Do not r
   function summarizeInput(text: string) {
     const parsedRows = parseRows(text);
     const acceptedRows = validateRows(parsedRows);
+
     return summarizeRows(acceptedRows);
   }
   ```
@@ -25,8 +26,10 @@ These rules apply to new and changed code, including tests and scripts. Do not r
   ```ts
   function hasLabel(enabled: boolean, labels: ReadonlySet<string>, rawLabel: string): boolean {
     if (!enabled || rawLabel.length === 0) return false;
+
     const trimmedLabel = rawLabel.trim();
     const lookupLabel = trimmedLabel.toLowerCase();
+
     return labels.has(lookupLabel);
   }
   ```
@@ -91,6 +94,7 @@ These rules apply to new and changed code, including tests and scripts. Do not r
 
   function previewText(text: string, options: PreviewOptions): string {
     const visibleText = options.preserveLineBreaks ? text : text.replaceAll('\n', ' ');
+
     return visibleText.slice(0, options.maxCharacters);
   }
 

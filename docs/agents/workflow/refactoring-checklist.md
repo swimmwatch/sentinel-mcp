@@ -4,7 +4,7 @@
 
 Every code rule of [AGENTS.md](../../../AGENTS.md) and the guides in [docs/engineering](../../engineering/) as an item, with what a violation looks like. Items marked + come from what the code itself showed. Whoever changes a rule there changes its item here in the same commit.
 
-**Machine first.** Use the [required checks](../../../WORKFLOW.md#required-checks) for import contracts, the execution and stdout bans, typed promises, complexity, conditions, secret patterns, guide links and script names, coverage and package contents. Check the [ESLint configuration](../../../eslint.config.js) for the actual local settings, including `eqeqeq: smart`, and the [lint-policy fixtures](../../../tests/integration/lint-policy.test.ts) for allowed and rejected edges. Use the review below for ownership, semantics and the limits of that evidence.
+**Machine first.** Use the [required checks](../../../WORKFLOW.md#required-checks) for import contracts, the execution and stdout bans, typed promises, complexity, conditions, runtime statement layout, secret patterns, guide links and script names, coverage and package contents. Check the [ESLint configuration](../../../eslint.config.js) for the actual local settings, including `eqeqeq: smart`, and the [lint-policy fixtures](../../../tests/integration/lint-policy.test.ts) for allowed and rejected edges and layout. Use the review below for ownership, semantics and the limits of that evidence.
 
 **One answer per item and area:** `clean` with the place that shows it, the numbers of its findings, or `n/a`.
 
@@ -29,6 +29,7 @@ Every code rule of [AGENTS.md](../../../AGENTS.md) and the guides in [docs/engin
 | 14 | A comment gives a hidden constraint or a workaround; a deliberate limit is marked `shortcut:` | A comment that repeats the code or tells its history |
 | 15 | Types say what is allowed; narrow `unknown` at the boundary. For applicable operations, a strict DTO goes to the service; only its [cleaned Forms output](../../engineering/imports.md#application-operations-and-forms) may reach the typed write | `any`, a cast or non-null assertion that hides a case; coercing malformed input, ignoring unknown fields, or writing the decoded DTO |
 | 15a | [Use clear positional arguments or named typed options](../../engineering/typescript.md#calls-formatting-and-complexity); let Prettier wrap them and follow the configured lint limits | Several ambiguous positional flags, a wrapper added just to change layout, or a comment offered in place of passing a complexity check |
+| 15b | Follow the [runtime sibling spacing](../../engineering/typescript.md#calls-formatting-and-complexity); a complete `if` and a non-first `return` are statement boundaries, not reasons to pad block edges | Running straight from an `if`/`else` chain into more work or from another statement into `return`; forcing a blank between declaration and `if` |
 | | **D. Data and security** | |
 | 16 | Every process, timer, connection and file is acquired through `withResources` | A handle that a failed start, a stop or a disconnect leaves open |
 | 17 | + A stop is subscribed before anything starts | A signal lost during the start |

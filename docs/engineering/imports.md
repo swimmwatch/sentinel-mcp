@@ -66,7 +66,7 @@ Filters, validators and cleans have no effects except read-only observation. A s
 
 SNT-13 first adopts Forms for applicable subscription and access-management inputs. SNT-14/15 and later actual input owners such as SNT-24/29/30 adopt it at their operations where needed; no form for fieldless operations or forced CLI/transport use. Name the real application-to-Forms edges and their allowed and forbidden fixtures at adoption. Keep strict DTOs and protocol behavior with adapters, and do not move decisions to the engine.
 
-For a real list operation that needs sorting or filtering, decode its allowed fields and operators at the boundary. The service passes a typed request with access scope it owns, not client-supplied SQL or an authorization override. The storage adapter maps allowed sort keys and directions to fixed SQL and applies access scope, filters and stable ordering before pagination. Use a stable tie-breaker when the primary sort can tie. Do not fetch the whole result to paginate it in memory or build a shared data-access layer in advance of a consumer.
+For a real list operation that needs sorting or filtering, decode its allowed fields and operators at the boundary. The service passes a typed request with access scope it owns, not client-supplied SQL or an authorization override. Apply access scope without mutating the caller's filter or accepting it as a substitute for scope. The storage adapter maps allowed sort keys and directions to fixed SQL and applies access scope, filters and stable ordering before pagination. Use a stable tie-breaker when the primary sort can tie. Do not fetch the whole result to paginate it in memory or build a shared data-access layer in advance of a consumer.
 
 ## Native storage and delivery handoff
 

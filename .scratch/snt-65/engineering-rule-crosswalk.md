@@ -1,6 +1,6 @@
 # SNT-65 engineering-rule crosswalk
 
-This documentation checkpoint changes no runtime behavior, dependency, public contract or downstream owner. The 133 inventory rows are preserved below: 71 overview rows and 62 individual rows. Overlapping ranges are intentional: the overview establishes scope, while the individual rows preserve qualifications. E identifies generated-project guidance, R separate authoring guidance, C configuration and I an import-syntax implementation. The last substantive E line is 329; there is no E:330 inventory item. The supplemental C/I rows join the overview to the corresponding contract evidence by artifact and are not extra inventory rows. The trace neither runs the source tooling nor validates its behavior.
+This engineering checkpoint changes no runtime behavior, runtime dependency, public contract or downstream owner. The 133 inventory rows are preserved below: 71 overview rows and 62 individual rows. Overlapping ranges are intentional: the overview establishes scope, while the individual rows preserve qualifications. E identifies generated-project guidance, R separate authoring guidance, C configuration and I an import-syntax implementation. The last substantive E line is 329; there is no E:330 inventory item. The supplemental C/I rows join the overview to the corresponding contract evidence by artifact and are not extra inventory rows. The trace neither runs the source tooling nor validates its behavior.
 
 **Already** means Sentinel stated the applicable rule before this checkpoint; **equivalent** means a different Sentinel mechanism serves the same purpose within the stated limits. **Adapt** retains the relevant intent under Sentinel's own policy. **New** identifies additional guidance from the audit, with current implementation or future adoption distinguished explicitly. **N/A** means the source technology, operation or audience is absent from this scope. Links point only to public Sentinel owners.
 
@@ -97,7 +97,7 @@ This documentation checkpoint changes no runtime behavior, dependency, public co
 | E:322–325 | Let the adapter decode listing input, the service decide access scope and the repository translate pagination. | **Adapt** — [operation guidance][forms] separates these roles; no current listing or shared layer is introduced. |
 | E:326–327 | Use the agreed page envelope and a stable ordering tie-breaker; do not fetch everything to paginate in memory. | **Adapt** — [operation guidance][forms] requires stable ordering and storage-side pagination; **N/A** for the source page envelope. [Future consumers][future] define the actual contract. |
 | E:328 | Map allowlisted cross-table predicates to explicit joined fields while keeping their operator meaning. | **N/A** — no joined filtering operation or generic query framework is introduced. |
-| E:329 | Combine access restrictions with a typed filter without mutating caller input. | **N/A** — no listing filter tree; access scope belongs to the actual [consumer][future]. |
+| E:329 | Combine access restrictions with a typed filter without mutating caller input. | **Adapt** — [operation guidance][forms] adds the owning service's scope without changing the caller's filter. The source filter-tree API is N/A; implementation belongs to the actual [consumer][future]. |
 
 ### Separate authoring guidance
 
