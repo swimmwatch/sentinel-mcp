@@ -36,7 +36,7 @@ On the health port, `GET /healthz` reports liveness. `GET /readyz` reports local
 
 ### Local access revocation
 
-With HTTP core stopped, `sentinel-mcp revoke-access` uses the same explicitly selected private database. The command refuses a missing, occupied or unsupported store rather than creating or migrating one. It ends the stored subscriptions and records the local access cutoff in one transaction. On a subsequent start, protected requests require otherwise valid owner credentials whose signed issuance is provably later than that cutoff. Protected-resource metadata stays token-free. The command does not change the provider, contact a callback or configure an installation. An unknown write outcome is not success; do not repeat it blindly.
+With HTTP core stopped, `sentinel-mcp revoke-access` uses the same explicitly selected private database. The command refuses a missing, occupied or unsupported store rather than creating or migrating one. It ends the stored subscriptions and records the local access cutoff in one transaction. On a subsequent start, protected requests require otherwise valid owner credentials whose signed issuance is provably later than that cutoff. Protected-resource metadata stays token-free. The command does not change the provider, contact a callback or configure an installation. Do not retry blindly on an unknown write outcome. A cleanup error with `outcome: committed` means access was already revoked.
 
 ## Where to work
 
