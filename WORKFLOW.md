@@ -103,6 +103,21 @@ Dot opens the Session in the Host's clean main copy. The Session updates `main` 
 
 His command to take a Task is the request that [AGENTS.md](AGENTS.md#maintenance) asks for: it covers the branches, commits, worktrees, the pull request and the merge of this Task, and nothing else.
 
+### Asking the owner for a decision
+
+Dot includes this prompt supplement in the instructions for every project Task Session, including in the Prepare (`/grill-with-docs`) prompt when Prepare asks the owner. It applies at any step, in manual and automatic mode alike, whenever the existing rules require a substantive decision from the owner. For those questions it overrides any instruction to batch them, including in the [linked Prepare text](docs/agents/workflow/steps.md#prepare) or a generic skill. Do not edit the common skill or generated shared rules.
+
+This changes how to ask, not who decides. It adds no approvals, does not switch modes or affect the automatic queue, and leaves routine automatic decisions alone. Keep working on anything that does not depend on the answer. Follow existing approval, permission and emergency safety requirements; this format does not replace them or delay emergency safety actions.
+
+> In a manual specification or design discussion, after research and before the first question, send a brief overview in ordinary visible text, in plain Russian: the problem, how things work now, the desired user-visible outcome, and the scope.
+>
+> For each owner decision, use these two steps in this order:
+>
+> 1. **Send a separate, nonempty assistant message that the owner can read in the conversation.** Under **Контекст**, explain in plain Russian what the decision is about, what happens now, why the decision is needed, and any earlier decision that matters here. In a manual specification or design discussion, describe the feature or user action and give a concrete everyday example. Under **Варианты**, explain the meaningful options, what each would change in practice and its tradeoffs, and which you recommend and why. Present two or three meaningful options when possible; do not invent alternatives. Keep the explanation proportionate to the decision. Use verified facts and make it understandable without the issue or code: define unavoidable terms and avoid unexplained internal references or jargon. The explanation belongs in the conversation, not in hidden reasoning or any field of the question tool.
+> 2. **Only after showing that message, call the native `ask_user_question` tool.** Ask one short decision question in one request. Use short, clear options, list the recommended option first and allow another answer. Do not put the explanation in the picker.
+>
+> Wait for the owner's actual answer. If the owner says it is unclear, explain it again in ordinary visible text, then ask only that same decision again. Never infer an answer. Record the answer accurately and immediately proceed to the next distinct decision, if any, in the same format, adapting it to the answer without waiting for another command from Dot. Do not reask settled decisions or ask technical trivia. In a manual specification or design discussion, finish with a short agreed summary before specification.
+
 ## Stuck runs
 
 1. A technical failure never waits for the owner. After `stuck.attempts` failures at one goal, or `stuck.minutes_without_progress` without a new result, Dot changes the method: a subagent without the history finds the cause from the full error, or a simpler tool replaces the failing one. Criteria are never lowered. The first Task that meets a broken project tool repairs it with a test; Dot tells the others.
@@ -114,7 +129,7 @@ His command to take a Task is the request that [AGENTS.md](AGENTS.md#maintenance
 After every step and every ticket group Dot sends the owner one short message in Russian: the linked `task_id`, tickets done and all as `5/22`, what is done, what follows. At every scheduled check it sends one message with what is running and what remains, unless it reported within the interval. Neither waits for an answer.
 
 1. **Claim** (no skill): the [commands](docs/agents/workflow/commands.md#claim), a new worktree, the record with `Status: claimed` and the mode, the card moved. Done when the push created the branch and the number of runs is within the limit.
-2. **Prepare**, complex (`/grill-with-docs`) with its [text](docs/agents/workflow/steps.md#prepare). Research first: include the owner's comments, the glossary, `docs/adr/` and earlier work in `.scratch/`; reproduce a reported defect with a failing test or against the installed package. The [mode](#mode-of-a-task) says who answers and who confirms the shared understanding. Done when every question has an answer and the record holds facts, decisions and answers.
+2. **Prepare**, complex (`/grill-with-docs`) with its [text](docs/agents/workflow/steps.md#prepare) and the [prompt supplement](#asking-the-owner-for-a-decision) when its conditions apply. Research first: include the owner's comments, the glossary, `docs/adr/` and earlier work in `.scratch/`; reproduce a reported defect with a failing test or against the installed package. The [mode](#mode-of-a-task) says who answers and who confirms the shared understanding. Done when every question has an answer and the record holds facts, decisions and answers.
 3. **Specify**, complex (`/to-spec`) with its [text](docs/agents/workflow/steps.md#specify). Dot reads the file itself before it approves. Done when it is pushed and the owner has the summary, starting with who does what.
 4. **Cut**, complex (`/to-tickets`) with its [text](docs/agents/workflow/steps.md#cut-into-tickets). Dot approves the division after reading it. Done when the tickets cover the specification and are pushed.
 5. **Implement** (`/implement-spec`), once per group, with its [text](docs/agents/workflow/steps.md#implement-a-group). Done when no ticket is open and the review of the whole Task is clean.
