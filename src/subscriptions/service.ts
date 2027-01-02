@@ -31,6 +31,7 @@ export type Subscription = SubscriptionFields & { readonly generation: number };
 
 const cleanedSave = Symbol('Cleaned subscription save');
 const cleanedCancel = Symbol('Cleaned subscription cancellation');
+const observedDeadline = Symbol('Observed subscription deadline');
 type Save = SubscriptionFields & { readonly generation?: number };
 export type CleanedSave = Save & { readonly [cleanedSave]: true };
 
@@ -41,6 +42,12 @@ interface CancellationInput {
 
 type Cancellation = Required<CancellationInput> & { readonly principal: string };
 export type CleanedCancellation = Cancellation & { readonly [cleanedCancel]: true };
+
+export type DeadlineTransition = Cancellation & {
+  readonly [observedDeadline]: true;
+  readonly kind: 'expire' | 'scrub';
+  readonly at: number;
+};
 
 type Failure =
   | 'invalid'
@@ -56,13 +63,15 @@ export type SubscriptionResult<Value> =
   { readonly kind: 'ok'; readonly value: Value } | { readonly kind: Failure };
 
 interface SubscriptionRead {
-  readonly get: (id: string) => Subscription | undefined;
+  readonly get: (principal: string, id: string) => Subscription | undefined;
+  readonly idInUse: (id: string) => boolean;
 }
 
 interface SubscriptionScope extends SubscriptionRead {
-  readonly listActive: (principal: string, name: string, now: number) => readonly Subscription[];
+  readonly list: (principal: string, name: string) => readonly Subscription[];
   readonly save: (value: CleanedSave) => number;
   readonly cancel: (value: CleanedCancellation) => void;
+  readonly applyDeadline: (transition: DeadlineTransition) => void;
 }
 
 export interface SubscriptionRepository {
@@ -72,7 +81,10 @@ export interface SubscriptionRepository {
 interface SaveContext {
   readonly principal: string;
   readonly now: number;
-  readonly read: { readonly get: (id: string, signal: AbortSignal) => Subscription | undefined };
+  readonly read: {
+    readonly get: (id: string, signal: AbortSignal) => Subscription | undefined;
+    readonly idInUse: (id: string, signal: AbortSignal) => boolean;
+  };
 }
 
 function validId(id: string): boolean {
@@ -144,7 +156,7 @@ function nextOverlap(value: SubscriptionInput, current: Subscription, now: numbe
     );
   }
 
-  if (previous === undefined) return held === undefined || held.expiresAt <= now;
+  if (previous === undefined) return held === undefined;
 
   return previous.secret === held?.secret && previous.expiresAt === held.expiresAt;
 }
@@ -158,17 +170,15 @@ function sameLifetime(value: SubscriptionInput, current: Subscription): boolean 
   );
 }
 
-function decideSave(value: SubscriptionInput, { principal, now, read }: SaveContext, signal: AbortSignal) {
+function decideSave(value: SubscriptionInput, { now, read }: SaveContext, signal: AbortSignal) {
+  if (value.generation === undefined && value.previousSecret !== undefined) return 'invalid';
+
   const current = read.get(value.id, signal);
-  if (current && current.principal !== principal) return 'conflict';
-
   if (value.generation === undefined) {
-    if (value.previousSecret !== undefined) return 'invalid';
-
-    return current ? 'conflict' : undefined;
+    return current || read.idInUse(value.id, signal) ? 'conflict' : undefined;
   }
 
-  if (!current || current.expiresAt <= now || !sameLifetime(value, current)) return 'conflict';
+  if (!current || !sameLifetime(value, current)) return 'conflict';
 
   return nextOverlap(value, current, now) ? undefined : 'invalid';
 }
@@ -250,7 +260,7 @@ const cancelForm = defineForm<CancellationInput, SaveContext, CancellationInput,
       if (id === undefined) return { kind: 'reject', issues: [{ code: 'invalid' }] };
 
       const current = read.get(id, signal);
-      if (current?.principal !== principal) return { kind: 'accept', value: null };
+      if (!current) return { kind: 'accept', value: null };
 
       if (generation !== current.generation) return { kind: 'reject', issues: [{ code: 'conflict' }] };
 
@@ -265,10 +275,37 @@ function formFailure(form: Exclude<FormOutcome<unknown>, { kind: 'valid' }>): { 
   return { kind: form.issues[0]?.code === 'conflict' ? 'conflict' : 'invalid' };
 }
 
-function eligibleAt(row: Subscription, now: number): Subscription {
-  const { previousSecret, ...current } = row;
+interface Observation {
+  readonly active: Subscription | undefined;
+  readonly change?: DeadlineTransition;
+}
 
-  return previousSecret && previousSecret.expiresAt > now ? row : current;
+function deadlineChange(row: Subscription, at: number, kind: DeadlineTransition['kind']): DeadlineTransition {
+  const { id, principal, generation } = row;
+
+  return Object.freeze({ id, principal, generation, at, kind, [observedDeadline]: true as const });
+}
+
+function observe(row: Subscription | undefined, at: number): Observation {
+  if (!row) return { active: undefined };
+
+  // Persist elapsed deadlines when observed. A deadline that passed unobserved before a wall
+  // clock correction cannot be reconstructed from the stored timestamp and corrected time.
+  if (row.expiresAt <= at) return { active: undefined, change: deadlineChange(row, at, 'expire') };
+
+  const { previousSecret, ...current } = row;
+  if (previousSecret && previousSecret.expiresAt <= at) {
+    return { active: current, change: deadlineChange(row, at, 'scrub') };
+  }
+
+  return { active: row };
+}
+
+function persistObservation(scope: SubscriptionScope, row: Subscription | undefined, at: number) {
+  const { change, active } = observe(row, at);
+  if (change) scope.applyDeadline(change);
+
+  return active;
 }
 
 function cleanedValue(value: Save): CleanedSave {
@@ -291,16 +328,33 @@ export function createSubscriptionService(
     return signal.aborted ? { kind: 'cancelled' } : repository.transaction(operation);
   }
 
-  function context({ get }: SubscriptionRead): SaveContext {
+  function formScope(scope: SubscriptionScope) {
+    const at = now();
+    let change: DeadlineTransition | undefined;
     const read = Object.freeze({
       get(id: string, stop: AbortSignal) {
         stop.throwIfAborted();
+        const observed = observe(scope.get(principal, id), at);
+        change = observed.change;
 
-        return get(id);
+        return observed.active;
+      },
+      idInUse(id: string, stop: AbortSignal) {
+        stop.throwIfAborted();
+        const expiring = change?.kind === 'expire' && change.id === id;
+
+        return !expiring && scope.idInUse(id);
       },
     });
 
-    return { principal, now: now(), read };
+    return {
+      context: { principal, now: at, read },
+      persist(form: FormOutcome<unknown>) {
+        // The Form only observed persisted state. Apply the trusted time transition here,
+        // even on a validation refusal about that state (such as refreshing an elapsed lifetime).
+        if (change && (form.kind === 'valid' || form.kind === 'invalid')) scope.applyDeadline(change);
+      },
+    };
   }
 
   return {
@@ -308,27 +362,33 @@ export function createSubscriptionService(
     get(id: string): SubscriptionResult<Subscription | undefined> {
       if (!validId(id)) return { kind: 'invalid' };
 
-      return run(({ get }) => {
-        const row = get(id);
-        if (row?.principal !== principal) return { kind: 'ok', value: undefined };
+      return run((scope) => {
+        const at = now();
+        const row = scope.get(principal, id);
 
-        return { kind: 'ok', value: eligibleAt(row, now()) };
+        return { kind: 'ok', value: persistObservation(scope, row, at) };
       });
     },
     listActive(name: string): SubscriptionResult<readonly Subscription[]> {
       if (!validName(name)) return { kind: 'invalid' };
 
-      const at = now();
-
       return run((scope) => {
-        const rows = scope.listActive(principal, name, at);
+        const at = now();
+        const rows = scope.list(principal, name);
+        const active: Subscription[] = [];
+        for (const row of rows) {
+          const current = persistObservation(scope, row, at);
+          if (current) active.push(current);
+        }
 
-        return { kind: 'ok', value: rows.map((row) => eligibleAt(row, at)) };
+        return { kind: 'ok', value: active };
       });
     },
     save(input: SubscriptionInput): SubscriptionResult<number> {
       return run((scope) => {
-        const form = saveForm.run(input, context(scope), signal, 'first-overall');
+        const state = formScope(scope);
+        const form = saveForm.run(input, state.context, signal, 'first-overall');
+        state.persist(form);
         if (form.kind !== 'valid') return formFailure(form);
 
         return { kind: 'ok', value: scope.save(cleanedValue(form.value)) };
@@ -336,7 +396,9 @@ export function createSubscriptionService(
     },
     cancel(input: CancellationInput): SubscriptionResult<boolean> {
       return run((scope) => {
-        const form = cancelForm.run(input, context(scope), signal, 'first-overall');
+        const state = formScope(scope);
+        const form = cancelForm.run(input, state.context, signal, 'first-overall');
+        state.persist(form);
         if (form.kind !== 'valid') return formFailure(form);
 
         const value = form.value;

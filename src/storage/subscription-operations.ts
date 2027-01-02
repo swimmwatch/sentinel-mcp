@@ -4,6 +4,7 @@ import { currentVersion, supportedVersion } from '#src/storage/subscription-migr
 import type {
   CleanedCancellation,
   CleanedSave,
+  DeadlineTransition,
   Subscription,
   SubscriptionRepository,
 } from '#src/subscriptions/service';
@@ -60,19 +61,28 @@ function subscriptionFrom(row: Row): Subscription {
   };
 }
 
-function lookup(access: Access, id: string): Subscription | undefined {
-  const row = access.all(`SELECT ${columns} FROM subscriptions WHERE id = ?`, id)[0];
+function lookup(access: Access, principal: string, id: string): Subscription | undefined {
+  const [row] = access.all(
+    `SELECT ${columns} FROM subscriptions WHERE principal = ? AND id = ?`,
+    principal,
+    id,
+  );
 
   return row ? subscriptionFrom(row) : undefined;
 }
 
-function listActive(access: Access, principal: string, name: string, now: number): readonly Subscription[] {
+function idInUse(access: Access, id: string): boolean {
+  const rows = access.all('SELECT 1 AS claimed FROM subscriptions WHERE id = ?', id);
+
+  return rows.length !== 0;
+}
+
+function list(access: Access, principal: string, name: string): readonly Subscription[] {
   const rows = access.all(
     `SELECT ${columns} FROM subscriptions
-    WHERE principal = ? AND name = ? AND expires_at > ? ORDER BY id`,
+    WHERE principal = ? AND name = ? ORDER BY id`,
     principal,
     name,
-    now,
   );
 
   return rows.map(subscriptionFrom);
@@ -131,6 +141,28 @@ function cancel(access: Access, { id, principal, generation }: CleanedCancellati
   if (changed.changes !== 1) throw new StorageError('storage_write_failed');
 }
 
+function applyDeadline(access: Access, { id, principal, generation, at, kind }: DeadlineTransition): void {
+  const changed =
+    kind === 'expire'
+      ? access.run(
+          'DELETE FROM subscriptions WHERE id = ? AND principal = ? AND generation = ? AND expires_at <= ?',
+          id,
+          principal,
+          generation,
+          at,
+        )
+      : access.run(
+          `UPDATE subscriptions SET previous_secret = NULL, previous_secret_expires_at = NULL
+          WHERE id = ? AND principal = ? AND generation = ? AND previous_secret_expires_at <= ? AND expires_at > ?`,
+          id,
+          principal,
+          generation,
+          at,
+          at,
+        );
+  if (changed.changes !== 1) throw new StorageError('storage_write_failed');
+}
+
 /** Use the existing owner and its synchronous transaction without exposing statements to the service. */
 export function sqliteSubscriptions(database: Database): SubscriptionRepository {
   return {
@@ -143,21 +175,25 @@ export function sqliteSubscriptions(database: Database): SubscriptionRepository 
           if (version !== currentVersion) return unusable();
 
           let badRead: { cause: unknown } | undefined;
-          const result = run({
-            get(id) {
-              try {
-                return lookup(access, id);
-              } catch (cause) {
-                // Forms catches operational failures. Keep the native cause here so the
-                // database owner still rolls back and fences the failed storage scope.
-                badRead = { cause };
+          function read<Value>(operation: () => Value): Value {
+            try {
+              return operation();
+            } catch (cause) {
+              // Forms catches operational failures. Keep the native cause here so the
+              // database owner still rolls back and fences the failed storage scope.
+              badRead = { cause };
 
-                return unusable();
-              }
-            },
-            listActive: (principal, name, now) => listActive(access, principal, name, now),
+              return unusable();
+            }
+          }
+
+          const result = run({
+            get: (principal, id) => read(() => lookup(access, principal, id)),
+            idInUse: (id) => read(() => idInUse(access, id)),
+            list: (principal, name) => list(access, principal, name),
             save: (value) => save(access, value),
             cancel: (value) => cancel(access, value),
+            applyDeadline: (transition) => applyDeadline(access, transition),
           });
           if (badRead) throw new StorageError('storage_unusable', badRead.cause);
 
