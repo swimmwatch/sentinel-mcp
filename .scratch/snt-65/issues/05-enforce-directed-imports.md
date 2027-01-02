@@ -4,7 +4,7 @@
 
 **Blocked by:** [04](04-own-runtime-invariants.md) and [08](08-forms-rules-and-service.md) (which requires 07), verified G3. Does not depend on 06.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Spec dependency rule](../spec.md#L56-L60), [AC1 evidence](../spec.md#L93-L99), [Forms F4 and exact edge](../spec.md#L169-L176), [additive source trace](../forms-source-trace.md#additive-dispositions-and-witnesses), [Prepare exact graph and witnesses](../prepare.md#L31-L47), [runtime ESLint configuration](../../../eslint.config.js#L93-L134), [real lint fixtures](../../../tests/integration/lint-policy.test.ts#L1-L59), [production alias](../../../package.json#L11-L26) and [tooling aliases](../../../tsconfig.json#L5-L8). Read the integrated G3 modules for exact directions. Matrix: A05, A18–A22, A42, T26; AC1 and evidence for AC4/F4.
 
@@ -14,11 +14,11 @@
 
 ## Acceptance criteria
 
-- [ ] The rule applies to the actual runtime TS graph with strictly descending, named allowed edges. Normalized alias, relative and nested paths, tooling alias classification, static value/type imports, named/star/type re-exports and literal TS import types obey the same contract. No blanket same-owner/same-rank or indirect SDK/private-entry exception; TypeScript still owns existence/resolution.
-- [ ] A real HTTP entry-to-admission import and dispatcher-to-admission type edge pass. Bootstrap bypasses, nested feature crossing, type/re-export/literal type variants, unauthorized external dependencies, and a reverse edge closing a deliberate cycle fail with the new rule's diagnostic. The cycle's forward edge passes; same-rank crossing is rejected too.
-- [ ] On each prohibited fixture the intended diagnostic disappears when only the new rule is turned off in the test instance. The existing assertion would no longer pass. No fixture executes and no source policy bypass ships.
-- [ ] Existing no-execution, process-stdout, runtime-dependency and strict type/size checks keep their strength and existing CLI exception. Current production sources pass lint without broad ignores, special tooling aliases or a new dependency. State the actual limits: not a runtime loader, symlink or isolation check.
-- [ ] Forms rules → engine is an explicit allowed **type-only** edge. Inert fixtures reject that edge as a value import, its reverse, private crossings, and imports between Forms and CLI/bootstrap, transport/adapter or repository roles. Use the same rule-ID and guard-off proof for these negative cases. Do not add a blanket application allowance or a fake production application role to pass a fixture. The test-only service is the use witness for now; the first real consumer later adds a named application-to-Forms edge with its own positive/negative policy witnesses.
+- [x] The rule applies to the actual runtime TS graph with strictly descending, named allowed edges. Normalized alias, relative and nested paths, tooling alias classification, static value/type imports, named/star/type re-exports and literal TS import types obey the same contract. No blanket same-owner/same-rank or indirect SDK/private-entry exception; TypeScript still owns existence/resolution.
+- [x] A real HTTP entry-to-admission import and dispatcher-to-admission type edge pass. Bootstrap bypasses, nested feature crossing, type/re-export/literal type variants, unauthorized external dependencies, and a reverse edge closing a deliberate cycle fail with the new rule's diagnostic. The cycle's forward edge passes; same-rank crossing is rejected too.
+- [x] On each prohibited fixture the intended diagnostic disappears when only the new rule is turned off in the test instance. The existing assertion would no longer pass. No fixture executes and no source policy bypass ships.
+- [x] Existing no-execution, process-stdout, runtime-dependency and strict type/size checks keep their strength and existing CLI exception. Current production sources pass lint without broad ignores, special tooling aliases or a new dependency. State the actual limits: not a runtime loader, symlink or isolation check.
+- [x] Forms rules → engine is an explicit allowed **type-only** edge. Inert fixtures reject that edge as a value import, its reverse, private crossings, and imports between Forms and CLI/bootstrap, transport/adapter or repository roles. Use the same rule-ID and guard-off proof for these negative cases. Do not add a blanket application allowance or a fake production application role to pass a fixture. The test-only service is the use witness for now; the first real consumer later adds a named application-to-Forms edge with its own positive/negative policy witnesses.
 
 ## Rule-to-test self-check
 
@@ -31,3 +31,5 @@
 | Limits: static architectural check, not execution isolation. | The rule does not follow runtime loaders, symlinks or transitive dependencies; separate compiler and installed-package checks own resolution and packaging. |
 
 Focused receipt at `ee4f175fa55b837f3cd1a67b163e6433ac9a0f99`: 64 lint-policy tests, with 33 negative guard-off comparisons. Focused test, `npm run check:static`, formatting, exact scope and Git checks exited 0 in the final attempt. Expected red and repaired intermediate type/lint failures were retained. Combined G4 and whole-Task verification are separate.
+
+Corrected in `875c37228c972053d8e25a3274578b1c4a15ea0e`: named path intermediates and separate normalization of package wildcard captures versus relative physical extensions. Two additional inert witnesses reproduced the missing diagnostic before the fix and passed afterward. Final **66 policy tests**, including **35 guard-off comparisons**; focused and `check:static` exited 0. Both G4 reviewers closed their respective findings. The [G4 record](../task.md#g4-checked-result) gives the checked combined tree and final gate.
