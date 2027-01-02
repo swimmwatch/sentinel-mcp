@@ -1,4 +1,10 @@
-import { createTestEvent, type TestEventRecord, validTestEventTime } from '#src/events/test-event';
+import {
+  createTestEvent,
+  testEventName,
+  type TestEventRecord,
+  validTestEventEnvelope,
+  validTestEventTime,
+} from '#src/events/test-event';
 
 const recordingWindowMs = 60_000;
 
@@ -43,13 +49,57 @@ export interface TestEventRecordingPort {
   readonly record: (decide: (read: RecordingRead) => Decision) => RecordTestEventResult;
 }
 
+interface SavedEvent extends Omit<TestEventRecord, 'name'> {
+  readonly name: string;
+}
+
+type ReadUnstartedResult =
+  | {
+      readonly kind: 'ok';
+      readonly work: { readonly event: TestEventRecord; readonly subscription: SelectedGeneration };
+    }
+  | { readonly kind: 'empty' | 'operational-failure' | 'unavailable' };
+
+export interface TestEventQueuePort {
+  readonly readUnstarted: (validate: (event: SavedEvent) => event is TestEventRecord) => ReadUnstartedResult;
+}
+
+function validSavedEvent(event: SavedEvent): event is TestEventRecord {
+  if (event.name !== testEventName) return false;
+
+  try {
+    const envelope: unknown = JSON.parse(event.body);
+
+    return (
+      typeof envelope === 'object' &&
+      envelope !== null &&
+      'eventId' in envelope &&
+      envelope.eventId === event.eventId &&
+      validTestEventEnvelope(envelope, event.occurredAt)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Find one saved candidate without changing its state or authorizing a delivery. */
+export function readUnstartedTestEvent(store: TestEventQueuePort): ReadUnstartedResult {
+  return store.readUnstarted(validSavedEvent);
+}
+
 /** Record a server-generated Event; the trusted context stays separate from the fieldless operation. */
-export function createTestEventRecorder(store: TestEventRecordingPort, principal: string, now = Date.now) {
+export function createTestEventRecorder(
+  store: TestEventRecordingPort,
+  principal: string,
+  now = Date.now,
+  fixtureWake?: () => undefined,
+) {
   return {
     record(signal: AbortSignal): RecordTestEventResult {
       if (signal.aborted) return { kind: 'cancelled' };
 
-      return store.record(({ installationId, lastSequence, lastRecordedAt, selectActive }) => {
+      let hasAttempts = false;
+      const result = store.record(({ installationId, lastSequence, lastRecordedAt, selectActive }) => {
         const at = now();
         if (signal.aborted) return { kind: 'cancelled' };
 
@@ -66,8 +116,19 @@ export function createTestEventRecorder(store: TestEventRecordingPort, principal
         const attempts = selectActive(principal, event.name, at);
         if (signal.aborted) return { kind: 'cancelled' };
 
+        hasAttempts = attempts.length > 0;
+
         return { kind: 'record', sequence, event, attempts };
       });
+      if (result.kind === 'ok' && hasAttempts) {
+        try {
+          fixtureWake?.();
+        } catch {
+          // A missed hint leaves the confirmed recording and durable queue unchanged.
+        }
+      }
+
+      return result;
     },
   };
 }

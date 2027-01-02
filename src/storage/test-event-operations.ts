@@ -1,10 +1,22 @@
-import type { TestEventAllocation, TestEventRecordingPort } from '#src/events/record-test-event';
+import type {
+  TestEventAllocation,
+  TestEventQueuePort,
+  TestEventRecordingPort,
+} from '#src/events/record-test-event';
 import { StorageError, StorageWriteError } from '#src/storage/failure';
 import type { openSubscriptionDatabase } from '#src/storage/subscription-database';
 import { activeSubscriptionGenerations } from '#src/storage/subscription-operations';
 
 type Database = ReturnType<typeof openSubscriptionDatabase>;
 type Access = Parameters<Parameters<Database['write']>[0]>[0];
+
+const maxSavedBodyBytes = 262_144;
+const savedBodyDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const unstartedQuery = `SELECT attempt.event_id, attempt.subscription_id, attempt.subscription_generation,
+    event.name, event.occurred_at_ms,
+    CASE WHEN octet_length(event.body) BETWEEN 1 AND ? THEN CAST(event.body AS BLOB) END AS bytes
+  FROM first_attempts AS attempt LEFT JOIN events AS event ON event.event_id = attempt.event_id
+  WHERE attempt.state = ? ORDER BY attempt.event_id, attempt.subscription_generation LIMIT 1`;
 
 function isNonnegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -75,6 +87,42 @@ export function sqliteTestEventRecording(database: Database): TestEventRecording
         });
       } catch (error) {
         return { kind: error instanceof StorageWriteError ? error.outcome : 'operational-failure' };
+      }
+    },
+  };
+}
+
+/** Read one candidate on the exclusive owner, using its sealed scope for a SELECT only. */
+export function sqliteTestEventQueue(database: Database): TestEventQueuePort {
+  return {
+    readUnstarted(validate) {
+      if (!database.isReady()) return { kind: 'unavailable' };
+
+      try {
+        const [row] = database.write((access) => access.all(unstartedQuery, maxSavedBodyBytes, 'unstarted'));
+        if (!row) return { kind: 'empty' };
+
+        const { event_id: eventId, name, occurred_at_ms: occurredAt, bytes } = row;
+        const { subscription_id: id, subscription_generation: generation } = row;
+        if (
+          typeof eventId !== 'string' ||
+          typeof name !== 'string' ||
+          !isNonnegativeInteger(occurredAt) ||
+          !(bytes instanceof Uint8Array) ||
+          typeof id !== 'string' ||
+          id === '' ||
+          !isNonnegativeInteger(generation) ||
+          generation === 0
+        ) {
+          return { kind: 'operational-failure' };
+        }
+
+        const event = { eventId, name, occurredAt, body: savedBodyDecoder.decode(bytes) };
+        if (!validate(event)) return { kind: 'operational-failure' };
+
+        return { kind: 'ok', work: { event, subscription: { id, generation } } };
+      } catch {
+        return { kind: 'operational-failure' };
       }
     },
   };

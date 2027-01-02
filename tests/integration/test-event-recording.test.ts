@@ -1,11 +1,15 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { createTestEventRecorder, type RecordTestEventResult } from '@/events/record-test-event.js';
+import {
+  createTestEventRecorder,
+  readUnstartedTestEvent,
+  type RecordTestEventResult,
+} from '@/events/record-test-event.js';
 import { StorageWriteError } from '@/storage/failure.js';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
 import { sqliteSubscriptions } from '@/storage/subscription-operations.js';
-import { sqliteTestEventRecording } from '@/storage/test-event-operations.js';
+import { sqliteTestEventQueue, sqliteTestEventRecording } from '@/storage/test-event-operations.js';
 import { createSubscriptionService, type SubscriptionInput } from '@/subscriptions/service.js';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 
@@ -14,14 +18,14 @@ const start = 1_800_000_000_000;
 const minute = 60_000;
 const live = new AbortController().signal;
 
-function open(path: string, mode: 'startup' | 'existing' = 'startup') {
+function open(path: string, mode: 'startup' | 'existing' = 'startup', wake?: () => undefined) {
   const database = openSubscriptionDatabase(path, mode);
   onTestFinished(database.close);
   let time = start;
 
   return {
     database,
-    recorder: createTestEventRecorder(sqliteTestEventRecording(database), principal, () => time),
+    recorder: createTestEventRecorder(sqliteTestEventRecording(database), principal, () => time, wake),
     setTime: (at: number) => {
       time = at;
     },
@@ -311,7 +315,8 @@ function expectNativeFixtureConstraint(failure: unknown) {
 
 test('a native constraint rolls back allocation, rate, Event and the earlier attempt in one scope', () => {
   const path = join(temporaryWorkspace(), 'database.sqlite');
-  const { database, recorder } = open(path);
+  const wake = vi.fn(() => undefined);
+  const { database, recorder } = open(path, 'startup', wake);
   const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => start);
   expect(service.save(subscription('first'))).toEqual({ kind: 'ok', value: 1 });
   expect(service.save(subscription('second'))).toEqual({ kind: 'ok', value: 2 });
@@ -321,6 +326,8 @@ test('a native constraint rolls back allocation, rate, Event and the earlier att
   expectRefusal(recorder.record(live), 'not_committed');
   expect(database.isReady()).toBe(false);
   expectRefusal(recorder.record(live), 'unavailable');
+  expect(readUnstartedTestEvent(sqliteTestEventQueue(database))).toEqual({ kind: 'unavailable' });
+  expect(wake).not.toHaveBeenCalled();
   expect(write).toHaveBeenCalledTimes(1);
   const [scope] = write.mock.results;
   expect(scope?.type).toBe('throw');
@@ -328,6 +335,7 @@ test('a native constraint rolls back allocation, rate, Event and the earlier att
   database.close();
 
   const recovered = open(path, 'existing');
+  expect(readUnstartedTestEvent(sqliteTestEventQueue(recovered.database))).toEqual({ kind: 'empty' });
   const afterRollback = readback(recovered.database);
   expect(afterRollback.events.length).toBe(0);
   expect(afterRollback.attempts.length).toBe(0);
@@ -361,9 +369,36 @@ function afterNativeEventCommit(path: string, notice: () => void) {
   return { hits: () => commits, restore: () => spy.mockRestore() };
 }
 
+test('fixture wake follows native commit confirmation and scope release', () => {
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const { database } = open(path);
+  const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => start);
+  expect(service.save(subscription('selected'))).toEqual({ kind: 'ok', value: 1 });
+  const order: string[] = [];
+  const stop = new AbortController();
+  const wake = vi.fn((): undefined => {
+    database.readAccessCutoff();
+    order.push('released');
+  });
+  const recorder = createTestEventRecorder(sqliteTestEventRecording(database), principal, () => start, wake);
+  const nativeCommit = afterNativeEventCommit(path, () => {
+    order.push('commit');
+    stop.abort();
+  });
+  try {
+    expect(recorder.record(stop.signal).kind).toBe('ok');
+  } finally {
+    nativeCommit.restore();
+  }
+  expect(stop.signal.aborted).toBe(true);
+  expect(order).toEqual(['commit', 'released']);
+  expect(wake).toHaveBeenCalledExactlyOnceWith();
+});
+
 test('lost native confirmation fences access until exclusive reopen and readback without repeating', () => {
   const path = join(temporaryWorkspace(), 'database.sqlite');
-  const { database, recorder } = open(path);
+  const wake = vi.fn(() => undefined);
+  const { database, recorder } = open(path, 'startup', wake);
   const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => start);
   expect(service.save(subscription('selected'))).toEqual({ kind: 'ok', value: 1 });
   const write = vi.spyOn(database, 'write');
@@ -381,6 +416,8 @@ test('lost native confirmation fences access until exclusive reopen and readback
   expect(fault.hits()).toBe(1);
   expect(database.isReady()).toBe(false);
   expectRefusal(recorder.record(live), 'unavailable');
+  expect(readUnstartedTestEvent(sqliteTestEventQueue(database))).toEqual({ kind: 'unavailable' });
+  expect(wake).not.toHaveBeenCalled();
   expect(service.cancel({ id: 'selected', generation: 1 })).toEqual({ kind: 'unavailable' });
   expect(() => database.readAccessCutoff()).toThrow('storage_unusable');
   expect(() => openSubscriptionDatabase(path, 'existing')).toThrow('storage_busy');
@@ -394,6 +431,10 @@ test('lost native confirmation fences access until exclusive reopen and readback
   expect(saved.events[0]?.event_id === saved.attempts[0]?.event_id).toBe(true);
   expect(saved.attempts[0]?.state).toBe('unstarted');
   expect(saved.state?.last_recorded_at_ms).toBe(start);
+  const recoveredWork = readUnstartedTestEvent(sqliteTestEventQueue(recovered.database));
+  if (recoveredWork.kind !== 'ok') throw new Error(recoveredWork.kind);
+  expect(recoveredWork.work.event.eventId === saved.events[0]?.event_id).toBe(true);
+  expect(recoveredWork.work.subscription).toEqual({ id: 'selected', generation: 1 });
   expectRefusal(recovered.recorder.record(live), 'rate-limited');
   expect(readback(recovered.database).events).toHaveLength(1);
 });
