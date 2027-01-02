@@ -30,7 +30,7 @@
     "lint:fix": "npm run lint -- --fix",
     "lint:workflows": "node scripts/ci/check-workflows.ts",
     "scan:repository": "node scripts/ci/scan-repository.ts",
-    "format": "eslint \"src/**/*.ts\" --fix --fix-type layout && prettier --write .",
+    "format": "node scripts/format-runtime.ts && prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",

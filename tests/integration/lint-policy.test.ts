@@ -2,6 +2,7 @@ import { ESLint } from 'eslint';
 import { format, resolveConfig } from 'prettier';
 import tseslint from 'typescript-eslint';
 import { expect, test } from 'vitest';
+import { runtimePaddingOptions } from '#scripts/format-runtime';
 
 // Probe files do not exist on disk, so only the typed rules are switched off.
 const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
@@ -55,22 +56,23 @@ test('requires a gap after a complete runtime if chain and before a sibling retu
   expect(await violatedRules(runtimeLayoutPath, guardChain, withoutPadding)).toEqual([]);
 });
 
-test('formats runtime gaps with ESLint and call wrapping with Prettier, then stays byte-stable', async () => {
+test('formats runtime gaps and call wrapping independently of unrelated lint errors', async () => {
   const prettierOptions = { ...(await resolveConfig(runtimeLayoutPath)), filepath: runtimeLayoutPath };
 
   const layoutFixer = new ESLint({
-    fix: true,
-    fixTypes: ['layout'],
+    ...runtimePaddingOptions,
     overrideConfig: tseslint.configs.disableTypeChecked,
   });
 
-  const code = `${guardChain}\n${wrappedCall}`;
+  const withConsole = (code: string) =>
+    code.replace('  const label', '  console.error(prefix);\n  const label');
+  const code = `${withConsole(guardChain)}\n${wrappedCall}`;
   const [fixed] = await layoutFixer.lintText(code, { filePath: runtimeLayoutPath });
   expect(fixed?.messages).toEqual([]);
   const fixedCode = fixed?.output ?? code;
-  expect(fixedCode).toBe(`${spacedChain}\n${wrappedCall}`);
+  expect(fixedCode).toBe(`${withConsole(spacedChain)}\n${wrappedCall}`);
 
-  const expected = `${spacedChain}
+  const expected = `${withConsole(spacedChain)}
 function renderLabel(label: string, options: { maxLength: number }): string {
   return label.slice(0, options.maxLength);
 }
@@ -84,6 +86,7 @@ export function readPreview(maxLength: number): string {
 `;
   const formatted = await format(fixedCode, prettierOptions);
   expect(formatted).toBe(expected);
+  expect(await violatedRules(runtimeLayoutPath, formatted)).toEqual(['no-console']);
 
   const [repeated] = await layoutFixer.lintText(formatted, { filePath: runtimeLayoutPath });
   expect(repeated?.messages).toEqual([]);
