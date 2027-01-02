@@ -60,6 +60,16 @@ These rules apply to new and changed code, including tests and scripts. Do not r
 ## Calls, formatting and complexity
 
 - Let [Prettier](../../.prettierrc.json) wrap calls, signatures and imports: `printWidth` is a target of 110 columns, not a hard limit, and `trailingComma: all` adds commas where permitted in multiline constructs. Do not force a line break based on the number of arguments or wrap a long line in place of simplifying it.
+- Separate meaningful phases: validation before effects, acquisition before use, and cleanup from the work it finishes. In runtime `src/**/*.ts`, [ESLint](../../eslint.config.js) requires a blank line before a `return` statement immediately following a `try` statement or a multiline `const` declaration. It does not force separators around every guard or short value. The [layout fixtures](../../tests/integration/lint-policy.test.ts) exercise dense and accepted examples and check that ESLint's layout fix and Prettier agree. `npm run lint` checks without editing; use `npm run lint:fix -- --fix-type layout` to apply layout fixes and review the diff. Prettier alone does not insert these separators. The existing ESLint 10 core rule is scheduled for removal in ESLint 11; preserve the behavior and fixtures when replacing the pinned tool.
+- For a wrapped call, keep each argument's role clear. Prefer a named value over a nested pipeline in an argument. For example, Prettier keeps the named options together even when the other argument must wrap:
+
+  ```ts
+  const preview = previewText(
+    'This deliberately long synthetic label shows how a wrapped call keeps the options readable without aligning by hand.',
+    { maxCharacters: 80, preserveLineBreaks: false },
+  );
+  ```
+
 - Use positional arguments when their role reads clearly, such as `findLabel(labelId)`. Use a typed options object for related named settings, unclear flags or multiple optional settings. Do not introduce an options object just to change layout.
 
   ```ts
