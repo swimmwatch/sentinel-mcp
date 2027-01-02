@@ -1,21 +1,18 @@
 import type { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { run } from '#src/bootstrap/run';
 import {
   ConfigurationError,
   httpVariables,
   logLevelVariable,
   readConfiguration,
   readHttpConfiguration,
-} from '#src/configuration';
-import { createEvents } from '#src/events';
-import { serveHttp } from '#src/http';
-import { createLogger, logLevels } from '#src/logger';
+} from '#src/configuration/read';
+import { createLogger, logLevels } from '#src/diagnostics/logger';
+import { CleanupError } from '#src/lifecycle/resources';
 import { metadata } from '#src/metadata';
-import { CleanupError } from '#src/resources';
-import { serve } from '#src/server';
 
-export interface CommandContext {
+interface CommandContext {
   readonly args: readonly string[];
   readonly env: NodeJS.ProcessEnv;
   readonly signal: AbortSignal;
@@ -55,7 +52,9 @@ function parseAction(args: readonly string[]): 'help' | 'http' | 'invalid' | 'st
   try {
     const { values } = parseArgs({ args: [...args], options });
     if (values.help) return 'help';
+
     if (values.version) return 'version';
+
     return values.http ? 'http' : 'stdio';
   } catch {
     return 'invalid';
@@ -75,29 +74,34 @@ export async function runCommand(context: CommandContext): Promise<number> {
   const action = parseAction(args);
   if (action === 'invalid') {
     log('error', component, 'cli.arguments.rejected', { hint: `Run ${metadata.name} --help` });
+
     return 2;
   }
+
   if (action === 'help' || action === 'version') {
     stdout.write(action === 'help' ? usage : `${metadata.version}\n`);
+
     return 0;
   }
 
   try {
     log = createLogger(readConfiguration(env).logLevel, write);
-    if (action === 'http') {
-      await serveHttp({ configuration: readHttpConfiguration(env), log, signal });
-      return 0;
-    }
-    const transport = new StdioServerTransport(stdin, stdout);
-    await serve({ events: createEvents(log), log, signal, transport });
+    const mode =
+      action === 'http'
+        ? { kind: 'http' as const, configuration: readHttpConfiguration(env) }
+        : { kind: 'stdio' as const, streams: { stdin, stdout } };
+    await run(mode, log, signal);
+
     return 0;
   } catch (error) {
     if (signal.aborted && error === signal.reason) return 0;
+
     if (error instanceof ConfigurationError) {
       log('error', component, 'cli.configuration.rejected', { field: error.field, code: error.code });
     } else {
       log('error', component, 'cli.failed', { reason: failureReason(error) });
     }
+
     return 1;
   }
 }

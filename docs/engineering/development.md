@@ -4,18 +4,19 @@
 
 Run commands from the repository root with Node.js 24 and npm 11. Use a focused command while editing and the complete gate before handoff.
 
-| Command                      | Purpose                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm ci --ignore-scripts`    | Install the locked tools without running package scripts.                                          |
-| `npm run check`              | Types, lint, formatting, all tests and the packed module. Needs no network.                        |
-| `npm run check:ci`           | The same gate with coverage thresholds and report files.                                           |
-| `npm run check:static`       | Types, lint and formatting only.                                                                   |
-| `npm run lint:workflows`     | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.                 |
-| `npm run security`           | Check the lockfile for high-severity advisories and verify package signatures. Online.             |
-| `npm run scan:repository`    | Check tracked repository content for secrets, unsafe configuration and licenses with pinned Trivy. |
-| `npm run build`              | Remove `dist/` and compile `src/`.                                                                 |
-| `npm run dev`                | Run the server from source. `npm start` runs the build.                                            |
-| `npm run format`, `lint:fix` | Change files. Review the result.                                                                   |
+| Command                   | Purpose                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm ci --ignore-scripts` | Install the locked tools without running package scripts.                                          |
+| `npm run check`           | Types, lint, formatting, all tests and the packed module. Needs no network.                        |
+| `npm run check:ci`        | The same gate with coverage thresholds and report files.                                           |
+| `npm run check:static`    | Types, lint and formatting only.                                                                   |
+| `npm run lint:workflows`  | Check GitHub configuration with pinned actionlint and zizmor. Downloads them once.                 |
+| `npm run security`        | Check the lockfile for high-severity advisories and verify package signatures. Online.             |
+| `npm run scan:repository` | Check tracked repository content for secrets, unsafe configuration and licenses with pinned Trivy. |
+| `npm run build`           | Remove `dist/` and compile `src/`.                                                                 |
+| `npm run dev`             | Run the server from source. `npm start` runs the build.                                            |
+| `npm run format`          | Apply runtime ESLint layout-only fixes, then Prettier. Review the diff.                            |
+| `npm run lint:fix`        | Apply all configured ESLint fixes. Review the diff.                                                |
 
 Focused test commands are in the [test guide](../../tests/README.md).
 
@@ -62,10 +63,17 @@ A ruleset protects `main`: changes arrive only through a pull request whose bran
 
 ## Dependencies
 
-- Prefer existing code, then the platform, then an installed dependency. Before adding a package, consider its maintenance, license and transitive cost.
+- Trace the real call path and choose the first sufficient option: no change, existing project code, the Node.js standard library or an existing platform feature, then an installed dependency. If none fits, compare a small local implementation with a new package. Preserve validation, data integrity, security and required compatibility.
+- Propose a package only for a concrete use. Explain what it replaces, the alternatives considered and why its benefit outweighs its cost. Check maintenance and adoption for that use, the selected version and Node compatibility, the license and the transitive dependency changes. A version number alone does not establish health. Prefer a suitable package already exercised in the project over another comparable one. Obtain the approval required by [Who decides](../../WORKFLOW.md#who-decides), including owner approval for a new runtime dependency.
 - Pin direct development tools to exact versions. Install with `--ignore-scripts` and review the lockfile diff.
 - Dependabot proposes grouped weekly updates and waits seven days after a release. A green check is not a review.
 - After an update, run `npm run check` and `npm run security`.
+
+## Verification and diagnostics
+
+- Start with the check that owns the behavior. Broaden for a changed boundary or an unexplained failure, then run the required handoff checks. In the local run record, keep the command, actual exit status and concise sanitized observations for each attempt, including failures and reruns. If output is piped, retain the check's exit status, not just the formatter's. Process start, readiness and scenario success are different observations.
+- Use the project's locked tools and record the versions actually used when relevant. For diagnostics, prefer focused tests and bounded [diagnostic logging](logging.md). If a debugger helps, confirm the running Node version and its supported inspector mode; attach only to a run-owned process and keep debugger access local. Inspect only non-secret state. Report an attachment restriction without changing system privileges or exposing a port. Remove temporary breakpoints and close the debugger under the [run cleanup rules](../../AGENTS.md#run-resources-and-cleanup). Attachment is not evidence that a check passed.
+- Keep reports short and factual. Link repository evidence or give the observed command result for material claims; mark what was not verified. Do not share credentials, payloads, private research or dumps of configuration and debugger state.
 
 ## Before pushing or sharing an artifact
 

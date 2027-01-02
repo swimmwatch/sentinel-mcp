@@ -1,18 +1,168 @@
 import { ESLint } from 'eslint';
+import { format, resolveConfig } from 'prettier';
 import tseslint from 'typescript-eslint';
 import { expect, test } from 'vitest';
+import { runtimePaddingOptions } from '#scripts/format-runtime';
 
 // Probe files do not exist on disk, so only the typed rules are switched off.
 const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
+const sourceRule = 'sentinel/source-boundaries';
+const withoutSourceRule = new ESLint({
+  overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [sourceRule]: 'off' } }],
+});
 
-async function violatedRules(filePath: string, code: string): Promise<(string | null)[]> {
-  const results = await eslint.lintText(code, { filePath });
+async function violatedRules(filePath: string, code: string, linter = eslint): Promise<(string | null)[]> {
+  const results = await linter.lintText(code, { filePath });
   return results.flatMap(({ messages }) => messages.map(({ ruleId }) => ruleId));
 }
 
+const paddingRule = '@stylistic/padding-line-between-statements';
+const runtimeLayoutPath = 'src/nested/layout-probe.ts';
+const guardChain = `export function readLabel(value: string): string {
+  const trimmed = value.trim();
+  const marker = trimmed.toLowerCase();
+  if (marker === 'unknown') {
+    return '';
+  } else if (marker === 'short') {
+    return '-';
+  } else {
+    value = trimmed;
+  }
+  const prefix = value.slice(0, 5);
+  const label = prefix.toUpperCase();
+  return label;
+}
+`;
+
+const wrappedCall = `function renderLabel(label: string, options: { maxLength: number }): string {
+  return label.slice(0, options.maxLength);
+}
+
+export function readPreview(maxLength: number): string {
+  return renderLabel('This deliberately long synthetic label shows that Prettier wraps a call without rewriting its arguments.', { maxLength });
+}
+`;
+
+const spacedChain = guardChain
+  .replace('  }\n  const prefix', '  }\n\n  const prefix')
+  .replace('  return label;', '\n  return label;');
+
+test('requires a gap after a complete runtime if chain and before a sibling return', async () => {
+  expect(await violatedRules(runtimeLayoutPath, guardChain)).toEqual([paddingRule, paddingRule]);
+
+  const withoutPadding = new ESLint({
+    overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { [paddingRule]: 'off' } }],
+  });
+  expect(await violatedRules(runtimeLayoutPath, guardChain, withoutPadding)).toEqual([]);
+});
+
+test('formats runtime gaps and call wrapping independently of unrelated lint errors', async () => {
+  const prettierOptions = { ...(await resolveConfig(runtimeLayoutPath)), filepath: runtimeLayoutPath };
+
+  const layoutFixer = new ESLint({
+    ...runtimePaddingOptions,
+    overrideConfig: tseslint.configs.disableTypeChecked,
+  });
+
+  const withConsole = (code: string) =>
+    code.replace('  const label', '  console.error(prefix);\n  const label');
+  const code = `${withConsole(guardChain)}\n${wrappedCall}`;
+  const [fixed] = await layoutFixer.lintText(code, { filePath: runtimeLayoutPath });
+  expect(fixed?.messages).toEqual([]);
+  const fixedCode = fixed?.output ?? code;
+  expect(fixedCode).toBe(`${withConsole(spacedChain)}\n${wrappedCall}`);
+
+  const expected = `${withConsole(spacedChain)}
+function renderLabel(label: string, options: { maxLength: number }): string {
+  return label.slice(0, options.maxLength);
+}
+
+export function readPreview(maxLength: number): string {
+  return renderLabel(
+    'This deliberately long synthetic label shows that Prettier wraps a call without rewriting its arguments.',
+    { maxLength },
+  );
+}
+`;
+  const formatted = await format(fixedCode, prettierOptions);
+  expect(formatted).toBe(expected);
+  expect(await violatedRules(runtimeLayoutPath, formatted)).toEqual(['no-console']);
+
+  const [repeated] = await layoutFixer.lintText(formatted, { filePath: runtimeLayoutPath });
+  expect(repeated?.messages).toEqual([]);
+  expect(repeated?.output).toBeUndefined();
+  expect(await format(repeated?.output ?? formatted, prettierOptions)).toBe(expected);
+});
+
+test('allows optional gaps before runtime ifs and no gaps against braces', async () => {
+  expect(await violatedRules(runtimeLayoutPath, spacedChain)).toEqual([]);
+  const optionalGap = spacedChain.replace('  if (marker', '\n  if (marker');
+  expect(await violatedRules(runtimeLayoutPath, optionalGap)).toEqual([]);
+
+  const terminalIf = `export function keepLabel(value: string, publish: (label: string) => void): void {
+  if (value) {
+    publish(value.trim());
+    publish(value.toUpperCase());
+  }
+}
+`;
+  expect(await violatedRules(runtimeLayoutPath, terminalIf)).toEqual([]);
+});
+
+test.each([
+  [
+    'a compact if',
+    `export function preferLabel(result: string): string {
+  if (!result) return 'default';
+  return result;
+}
+`,
+  ],
+  [
+    'a try statement',
+    `export function readLabel(value: string): string {
+  let result: string;
+  try {
+    result = value.trim();
+  } catch {
+    return '';
+  }
+  return result;
+}
+`,
+  ],
+  [
+    'a multiline declaration',
+    `export function wrapLabel(value: string): { value: string } {
+  const result = {
+    value,
+  };
+  return result;
+}
+`,
+  ],
+])('requires just one gap before a return following %s in runtime code', async (_statement, code) => {
+  expect(await violatedRules(runtimeLayoutPath, code)).toEqual([paddingRule]);
+  const padded = code.replace('  return result;', '\n  return result;');
+  expect(await violatedRules(runtimeLayoutPath, padded)).toEqual([]);
+});
+
+test.each(['scripts/ci/layout-probe.ts', 'tests/unit/layout-probe.ts'])(
+  'leaves the same missing statement gaps alone in %s',
+  async (filePath) => {
+    expect(await violatedRules(filePath, guardChain)).toEqual([]);
+  },
+);
+
 test.each([
   ['src/probe.ts', "import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n"],
-  ['src/nested/probe.ts', "import { value } from '#src/logger';\nexport const copy = value;\n"],
+  ['src/nested/probe.ts', "import { value } from '#src/diagnostics/logger';\nexport const copy = value;\n"],
+])('keeps the previous allowances without granting an unnamed owner in %s', async (filePath, code) => {
+  expect(await violatedRules(filePath, code)).toEqual([sourceRule]);
+  expect(await violatedRules(filePath, code, withoutSourceRule)).toEqual([]);
+});
+
+test.each([
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
@@ -56,4 +206,194 @@ test.each([
   ['export const ok = (a: boolean): boolean => a && Boolean(String(a));\n', 'sentinel/compound-conditions'],
 ])('rejects unsafe runtime code: %s', async (code, rule) => {
   expect(await violatedRules('src/probe.ts', code)).toContain(rule);
+});
+
+test('allows the HTTP entry to import its admission implementation', async () => {
+  const code =
+    "import { createHttpBoundary } from '#src/mcp/http/admission';\nexport const make = createHttpBoundary;\n";
+  expect(await violatedRules('src/mcp/http/run-http.ts', code)).toEqual([]);
+});
+
+test('allows an explicit edge with a normalized relative JS path', async () => {
+  const code = "export { createHttpBoundary } from '././admission.js';\n";
+  expect(await violatedRules('src/mcp/http/run-http.ts', code)).toEqual([]);
+});
+
+test.each([
+  [
+    'dispatcher importing the admission callback type',
+    'src/mcp/http/dispatch.ts',
+    "import type { HttpMcpDispatch } from '#src/mcp/http/admission';\nexport type Dispatch = HttpMcpDispatch;\n",
+  ],
+  [
+    'configuration naming the HTTP settings type',
+    'src/configuration/read.ts',
+    "export type { HttpConfiguration } from '../mcp/http/settings.ts';\n",
+  ],
+  [
+    'HTTP entry importing dispatch as the forward edge of the cycle fixture',
+    'src/mcp/http/run-http.ts',
+    "import { createHttpMcp } from '#src/mcp/http/dispatch';\nexport const make = createHttpMcp;\n",
+  ],
+  [
+    'Forms rules importing an engine type',
+    'src/forms/rules.ts',
+    "import type { FormRule } from '#src/forms/form';\nexport type Rule = FormRule<string, unknown, 'invalid'>;\n",
+  ],
+  [
+    'a type star re-export across the Forms type-only edge',
+    'src/forms/rules.ts',
+    "export type * from './form.js';\n",
+  ],
+  [
+    'metadata importing its filesystem dependency',
+    'src/metadata.ts',
+    "export { readFileSync } from 'node:fs';\n",
+  ],
+])('allows %s', async (_witness, filePath, code) => {
+  expect(await violatedRules(filePath, code)).toEqual([]);
+});
+
+test('preserves the style diagnostic for an otherwise allowed literal import type', async () => {
+  const code = "export type Dispatch = import('#src/mcp/http/admission').HttpMcpDispatch;\n";
+  expect(await violatedRules('src/mcp/http/dispatch.ts', code)).toEqual([
+    '@typescript-eslint/consistent-type-imports',
+  ]);
+});
+
+const formsCrossings = [
+  ['src/forms/form.ts', '#src/forms/rules'],
+  ['src/forms/rules.ts', './private/probe.js'],
+  ['src/cli.ts', '#src/forms/form'],
+  ['src/bootstrap/run.ts', '#src/forms/rules'],
+  ['src/forms/form.ts', '#src/cli'],
+  ['src/forms/rules.ts', '#src/bootstrap/run'],
+  ['src/mcp/http/admission.ts', '#src/forms/form'],
+  ['src/forms/form.ts', '#src/mcp/stdio/run-stdio'],
+  ['src/storage/probe.ts', '#src/forms/rules'],
+  ['src/forms/rules.ts', '#src/storage/probe'],
+] as const;
+
+test.each([
+  [
+    'bootstrap importing private HTTP dispatch through the production alias',
+    'src/bootstrap/run.ts',
+    "import { createHttpMcp } from '#src/mcp/http/dispatch';\nexport const make = createHttpMcp;\n",
+  ],
+  [
+    'a relative bootstrap bypass',
+    'src/bootstrap/run.ts',
+    "export { createHttpMcp } from '../mcp/http/dispatch.js';\n",
+  ],
+  [
+    'a normalized alias bootstrap bypass',
+    'src/bootstrap/run.ts',
+    "export { createHttpMcp } from '#src/mcp/http/./dispatch';\n",
+  ],
+  [
+    'a package alias capture ending in .js for a different module',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/admission.js';\n",
+  ],
+  [
+    'a package alias capture ending in .ts for a different module',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/admission.ts';\n",
+  ],
+  [
+    'a nested stdio crossing',
+    'src/mcp/stdio/internal/probe.ts',
+    "export { createHttpMcp } from '../../http/dispatch.js';\n",
+  ],
+  [
+    'an unlisted nested target in an otherwise allowed owner',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/private/admission';\n",
+  ],
+  [
+    'a tooling alias for an otherwise allowed edge',
+    'src/mcp/http/run-http.ts',
+    "export { createHttpBoundary } from '@/mcp/http/admission.js';\n",
+  ],
+  [
+    'the reverse edge of the HTTP entry/dispatch cycle',
+    'src/mcp/http/dispatch.ts',
+    "import { serveHttp } from '#src/mcp/http/run-http';\nexport const serve = serveHttp;\n",
+  ],
+  [
+    'a same-rank stdio edge',
+    'src/mcp/stdio/events.ts',
+    "export { serve } from '#src/mcp/stdio/connection';\n",
+  ],
+  [
+    'a reverse type import',
+    'src/mcp/http/admission.ts',
+    "import type { createHttpMcp } from '#src/mcp/http/dispatch';\nexport type Dispatch = typeof createHttpMcp;\n",
+  ],
+  [
+    'a private named re-export',
+    'src/mcp/http/admission.ts',
+    "export { createHttpMcp } from '#src/mcp/http/dispatch';\n",
+  ],
+  [
+    'a private type star re-export',
+    'src/mcp/http/admission.ts',
+    "export type * from '#src/mcp/http/dispatch';\n",
+  ],
+  [
+    'a reverse literal import type',
+    'src/mcp/http/admission.ts',
+    "export type Dispatch = typeof import('#src/mcp/http/dispatch').createHttpMcp;\n",
+  ],
+  [
+    'a value import across the Forms type-only edge',
+    'src/forms/rules.ts',
+    "import { defineForm } from '#src/forms/form';\nexport const define = defineForm;\n",
+  ],
+  ['a side-effect import across the Forms type-only edge', 'src/forms/rules.ts', "import './form.js';\n"],
+  [
+    'an inline type specifier that leaves a Forms runtime import',
+    'src/forms/rules.ts',
+    "import { type FormRule } from '#src/forms/form';\nexport type Rule = FormRule<string, unknown, 'invalid'>;\n",
+  ],
+  [
+    'an inline type specifier that leaves a Forms runtime re-export',
+    'src/forms/rules.ts',
+    "export { type FormRule } from '#src/forms/form';\n",
+  ],
+  [
+    'dispatch using admission as a runtime dependency',
+    'src/mcp/http/dispatch.ts',
+    "export { createHttpBoundary } from '#src/mcp/http/admission';\n",
+  ],
+  [
+    'an SDK import in identity',
+    'src/metadata.ts',
+    "export { McpServer } from '@modelcontextprotocol/server';\n",
+  ],
+  [
+    'an unlisted SDK subpath in an adapter that owns another subpath',
+    'src/mcp/stdio/run-stdio.ts',
+    "export { EventsExtension } from '@modelcontextprotocol/server/ext/events';\n",
+  ],
+  ['process ownership in bootstrap', 'src/bootstrap/run.ts', "export { default } from 'node:process';\n"],
+  [
+    'a SQLite dependency in bootstrap',
+    'src/bootstrap/run.ts',
+    "export { DatabaseSync } from 'node:sqlite';\n",
+  ],
+  ...formsCrossings.map(([filePath, specifier]): [string, string, string] => {
+    const hashbang = filePath === 'src/cli.ts' ? '#!/usr/bin/env node\n' : '';
+    return [
+      `Forms boundary crossing from ${filePath} to ${specifier}`,
+      filePath,
+      `${hashbang}export * from '${specifier}';\n`,
+    ];
+  }),
+])('rejects %s', async (_witness, filePath, code) => {
+  const violations = await violatedRules(filePath, code);
+  expect(violations).toContain(sourceRule);
+  expect(await violatedRules(filePath, code, withoutSourceRule)).toEqual(
+    violations.filter((rule) => rule !== sourceRule),
+  );
 });

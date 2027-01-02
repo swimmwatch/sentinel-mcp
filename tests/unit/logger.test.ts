@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createLogger, type LogLevel, logLevels } from '@/logger.js';
+import { createLogger, type LogLevel, logLevels } from '@/diagnostics/logger.js';
 
 function capture(threshold: LogLevel) {
   const lines: string[] = [];

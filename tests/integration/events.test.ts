@@ -3,9 +3,9 @@ import { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server';
 import { expect, test } from 'vitest';
 import * as z from 'zod/v4';
-import { createEvents } from '@/events.js';
-import type { Log } from '@/logger.js';
-import { serve } from '@/server.js';
+import type { Log } from '@/diagnostics/logger.js';
+import { serve } from '@/mcp/stdio/connection.js';
+import { createEvents } from '@/mcp/stdio/events.js';
 import { discoverRequest, initializeRequest } from '@tests/helpers/protocol.js';
 
 const watcherReference = z.strictObject({ watcherRef: z.string() });
