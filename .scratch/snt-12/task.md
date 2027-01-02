@@ -55,7 +55,13 @@ Dot read [the specification](spec.md) at `2c17f8170e6831ae7dff054e12880ade6b23f5
 - **G3 — [03: Decide whether to retain or roll back the application](issues/03-resource-and-rollback-decision.md).** Direct blocker: 02, whose application verdict and evidence rules feed the decision. Covers stories 8–11.
 - **G4 — [04: Keep live acceptance explicitly pending](issues/04-pending-live-acceptance.md).** Direct blocker: 03, which supplies the measurements and rollback conditions that the final acceptance section references. Covers stories 12–13 and preserves the specification's live criteria as pending.
 
-Progress is **0/4**. G1 is the documentation frontier after division review and a separate implementation step. No documentation ticket requires live access or an owner answer. The intended installation's readiness, compatibility, protection, health-port exclusion, resource measurements and observed rollback remain external live criteria. The owner alone connects and signs in after the live safety gate and performs Q1 only if an existing authorized non-owner test account under the owner's control is confirmed. No criterion is waived or credited. No guide implementation, pull request or card change is part of Cut.
+Progress at Cut was **0/4**. No documentation ticket requires live access or an owner answer. The intended installation's readiness, compatibility, protection, health-port exclusion, resource measurements and observed rollback remain external live criteria. The owner alone connects and signs in after the live safety gate and performs Q1 only if an existing authorized non-owner test account under the owner's control is confirmed. No criterion is waived or credited. No guide implementation, pull request or card change was part of Cut.
+
+## Implementation: G1 resolved (1/4)
+
+- [Ticket 01](issues/01-application-artifact-prerequisites.md#g1-integration-and-review) added only the [guide introduction and artifact/prerequisites](../../docs/deployment.md#application-artifact-and-prerequisites). The integration candidate was `06e507beb3f9f1b085cbff62905a9627f4583d46` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`.
+- The focused documentation suite passed 77/77 and the text walkthrough distinguished exact provenance from a tag-only or mismatched digest. The required offline gate exited `0`: 251 unit/integration and 11 distribution tests passed. Both fresh review axes found zero issues, and no corrections were required. That evidence is application documentation evidence, not a live result.
+- Roles: one implementer at `openai-codex/gpt-6.2-sol` / `high` and two reviewers at `openai-codex/gpt-6.2-sol` / `xhigh`. The verified implementer receipts were retained for Task cleanup. No PR, live acceptance or G2 work started.
 
 ## Comments
 
@@ -63,3 +69,4 @@ Progress is **0/4**. G1 is the documentation frontier after division review and 
 - 2027-01-02: Recorded Prepare from the reviewed local sources and merged prerequisite evidence. Live verification and the owner-only acceptance remain pending; stopped before Specify.
 - 2027-01-02: Completed Prepare after Dot's readback. Recorded Q1 as a conditional owner-only acceptance action, not an approval or a passed check. Specify has not started.
 - 2027-01-02: Cut the approved documentation scope into four sequential slices with existing test seams. All live and owner-only acceptance remains pending. No implementation started.
+- 2027-01-02: Resolved ticket 01 after the focused checks, required offline gate and both zero-finding reviews. G1 is complete at 1/4; stopped before G2.

@@ -6,7 +6,7 @@
 
 **Group:** G1.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Inputs and test seam
 
@@ -18,10 +18,10 @@
 
 ## Done when
 
-- [ ] The guide makes clear it covers Sentinel only, distinguishes the operator's work from owner-supplied inputs, and does not establish access to the intended installation.
-- [ ] Candidate evidence names the exact reviewed commit, platform, locked inputs, application version and independently matched application manifest. A tag, base or config digest, historical availability, or mismatched inputs cannot qualify the candidate.
-- [ ] The guide distinguishes Node 24, the pinned Node 24.24.0 image base and the observed Linux amd64 result from unverified target compatibility, without inventing Docker or Compose minima.
-- [ ] The guide states the existing app restrictions and ceilings, default stdio versus explicit HTTP and its setting categories without private values, and ordinary dependency readiness without treating it as protection or adding any alternate exposure or configuration procedure.
+- [x] The guide makes clear it covers Sentinel only, distinguishes the operator's work from owner-supplied inputs, and does not establish access to the intended installation.
+- [x] Candidate evidence names the exact reviewed commit, platform, locked inputs, application version and independently matched application manifest. A tag, base or config digest, historical availability, or mismatched inputs cannot qualify the candidate.
+- [x] The guide distinguishes Node 24, the pinned Node 24.24.0 image base and the observed Linux amd64 result from unverified target compatibility, without inventing Docker or Compose minima.
+- [x] The guide states the existing app restrictions and ceilings, default stdio versus explicit HTTP and its setting categories without private values, and ordinary dependency readiness without treating it as protection or adding any alternate exposure or configuration procedure.
 
 ## Rule-by-rule self-check
 
@@ -42,4 +42,11 @@
 - Fresh branch from `088dc58f7ed01eb8090dfeb96e6e3adf6d69c0d0`; main pin `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`. Only the guide and this ticket changed.
 - `npm ci --offline --ignore-scripts --no-audit --no-fund`: first attempt exited `1` before installation because npm rejected identical user and global config paths; retry with distinct paths exited `0` (216 packages).
 - `./node_modules/.bin/vitest run tests/integration/documentation.test.ts --no-color` exited `0` with verbose output and again after wording clarifications with the default reporter: 1 file, 77 tests passed on each run. The text walkthrough accepted matching provenance for identity only and rejected tag-only or mismatched evidence; it left target compatibility and readiness unverified.
-- Sanitized commands and outcomes are retained in worktree-local QA for SNT-12. No image, Compose render, provider, HTTP, account or live check ran. The coordinator owns integrated checks, both reviews and ticket resolution.
+- Sanitized commands and outcomes are retained in worktree-local QA for SNT-12. The ticket-local run did not exercise an image, Compose render, provider, HTTP, account or live check. The coordinator owns integrated checks, both reviews and ticket resolution.
+
+## G1 integration and review
+
+- Tested and reviewed `06e507beb3f9f1b085cbff62905a9627f4583d46` on `task-snt-12`, against main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0` and the approved division at `088dc58f7ed01eb8090dfeb96e6e3adf6d69c0d0`.
+- The offline required repository gate `npm run check` exited `0`: type, lint and format checks passed, 251 unit/integration tests passed (including 77 documentation checks), and 11 distribution tests passed. Git whitespace and Conventional Commit checks passed. The guide did not change after those checks. Dependency and workflow files were unchanged, so their conditional checks were not run.
+- Standards: 0 Critical, 0 Major, 0 Minor. The fresh reviewer confirmed scope, privacy, evidence attribution and the documentation check limits. Spec: 0 Critical, 0 Major, 0 Minor. The fresh reviewer confirmed the exact artifact and setting categories, the application restrictions, and no implication of live readiness. No corrections or review rerun were needed.
+- No app image rebuild, external test, live access, account operation or deployment took place. Ordinary readiness is not proof of protection. The owner-only and live acceptance criteria remain pending.
