@@ -24,16 +24,16 @@ Give each event a stable English name and the component that produced it. Add on
 
 ### Current events
 
-| Event                        | Level   | Fields                                              |
-| ---------------------------- | ------- | --------------------------------------------------- |
-| `server.started`             | `info`  | None                                                |
-| `server.stopping`            | `info`  | `reason`: `client_disconnected` or `stop_requested` |
-| `server.stopped`             | `info`  | `duration_ms`. Written only after cleanup succeeded |
-| `server.connection.error`    | `warn`  | `type`: the error class, never its message          |
-| `events.error`               | `warn`  | `type`: the error class, never its message          |
-| `cli.arguments.rejected`     | `error` | `hint`                                              |
-| `cli.configuration.rejected` | `error` | `field` and `code`, never the value                 |
-| `cli.failed`                 | `error` | `reason`: `cleanup_failed` or `internal_error`      |
+| Event                        | Level   | Fields                                                                                             |
+| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `server.started`             | `info`  | None                                                                                               |
+| `server.stopping`            | `info`  | `reason`: `client_disconnected` or `stop_requested`                                                |
+| `server.stopped`             | `info`  | `duration_ms`. Written only after cleanup succeeded                                                |
+| `server.connection.error`    | `warn`  | `type`: the error class, never its message                                                         |
+| `events.error`               | `warn`  | `type`: the error class, never its message                                                         |
+| `cli.arguments.rejected`     | `error` | `hint`                                                                                             |
+| `cli.configuration.rejected` | `error` | `field` and `code`, never the value                                                                |
+| `cli.failed`                 | `error` | `reason`: `cleanup_failed`, `internal_error`, `storage_busy` or `storage_unusable` on HTTP startup |
 
 ## Privacy
 
