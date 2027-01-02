@@ -41,7 +41,9 @@ const roles = new Map<string, Role>([
     {
       rank: 4,
       local: {
+        'src/access/revoke-access': 'value',
         'src/diagnostics/logger': 'type',
+        'src/lifecycle/resources': 'value',
         'src/mcp/http/run-http': 'value',
         'src/mcp/http/settings': 'type',
         'src/mcp/stdio/run-stdio': 'value',
@@ -61,6 +63,14 @@ const roles = new Map<string, Role>([
         'src/mcp/http/settings': 'type',
       },
       external: { 'node:events': 'value', 'node:http': 'value' },
+    },
+  ],
+  [
+    'src/mcp/http/webhook-store',
+    {
+      rank: 3,
+      local: { 'src/subscriptions/service': 'type' },
+      external: { '@modelcontextprotocol/server/ext/events': 'type' },
     },
   ],
   [
@@ -136,6 +146,22 @@ const roles = new Map<string, Role>([
     },
   ],
   [
+    'src/storage/subscription-operations',
+    {
+      rank: 3,
+      local: {
+        'src/storage/failure': 'value',
+        'src/storage/subscription-database': 'type',
+        'src/storage/subscription-migrations': 'value',
+        'src/subscriptions/service': 'type',
+      },
+    },
+  ],
+  [
+    'src/subscriptions/service',
+    { rank: 2, local: { 'src/forms/form': 'value', 'src/forms/rules': 'value' } },
+  ],
+  [
     'src/storage/subscription-database',
     {
       rank: 1,
@@ -153,6 +179,7 @@ const roles = new Map<string, Role>([
       },
     },
   ],
+  ['src/access/revoke-access', { rank: 0 }],
   ['src/diagnostics/logger', { rank: 0 }],
   ['src/forms/form', { rank: 0 }],
   ['src/lifecycle/resources', { rank: 0 }],

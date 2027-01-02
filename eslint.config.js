@@ -129,8 +129,13 @@ export default defineConfig([
     },
   },
   {
-    // The pinned rule still marks the 24.15 SQLite module experimental. Keep member checks, including in the native witness.
-    files: ['src/storage/subscription-database.ts', 'tests/integration/subscription-migrations.test.ts'],
+    // The pinned rule still marks the 24.15 SQLite module experimental. Keep member checks in the owner and native witnesses.
+    files: [
+      'src/storage/subscription-database.ts',
+      'tests/integration/revoke-access.test.ts',
+      'tests/integration/subscription-migrations.test.ts',
+      'tests/integration/subscription-store.test.ts',
+    ],
     rules: { 'n/no-unsupported-features/node-builtins': ['error', { ignores: ['sqlite'] }] },
   },
   {

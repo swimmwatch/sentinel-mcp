@@ -24,16 +24,18 @@ Give each event a stable English name and the component that produced it. Add on
 
 ### Current events
 
-| Event                        | Level   | Fields                                                                                                                     |
-| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `server.started`             | `info`  | None                                                                                                                       |
-| `server.stopping`            | `info`  | `reason`: `client_disconnected` or `stop_requested`                                                                        |
-| `server.stopped`             | `info`  | `duration_ms`. Written only after cleanup succeeded                                                                        |
-| `server.connection.error`    | `warn`  | `type`: the error class, never its message                                                                                 |
-| `events.error`               | `warn`  | `type`: the error class, never its message                                                                                 |
-| `cli.arguments.rejected`     | `error` | `hint`                                                                                                                     |
-| `cli.configuration.rejected` | `error` | `field` and `code`, never the value                                                                                        |
-| `cli.failed`                 | `error` | `reason`: `cleanup_failed`, `internal_error`, `storage_busy`, `storage_unusable` or `storage_write_failed` on HTTP startup |
+| Event                        | Level   | Fields                                                                                                                                                                                                                          |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.started`             | `info`  | None                                                                                                                                                                                                                            |
+| `server.stopping`            | `info`  | `reason`: `client_disconnected` or `stop_requested`                                                                                                                                                                             |
+| `server.stopped`             | `info`  | `duration_ms`. Written only after cleanup succeeded                                                                                                                                                                             |
+| `server.connection.error`    | `warn`  | `type`: the error class, never its message                                                                                                                                                                                      |
+| `events.error`               | `warn`  | `type`: the error class, never its message                                                                                                                                                                                      |
+| `cli.arguments.rejected`     | `error` | `hint`                                                                                                                                                                                                                          |
+| `cli.configuration.rejected` | `error` | `field` and `code`, never the value                                                                                                                                                                                             |
+| `cli.revocation.committed`   | `info`  | None. The local revocation command completed after confirmed storage commit.                                                                                                                                                    |
+| `cli.revocation.cancelled`   | `info`  | None. The local command was cancelled before it could report a commit.                                                                                                                                                          |
+| `cli.failed`                 | `error` | Fixed `reason`, including `cleanup_failed`, `internal_error`, `storage_busy`, `storage_unusable` or `storage_write_failed`; revocation adds `outcome: not_committed` or `unknown` when established by its transaction boundary. |
 
 ## Privacy
 

@@ -34,6 +34,10 @@ The MCP listener serves OAuth protected-resource metadata without a token. Only 
 
 On the health port, `GET /healthz` reports liveness. `GET /readyz` reports local admission readiness only after the database and both listeners are open; it does not check the provider. On stop, readiness falls and admission closes before active work drains. HTTP cleanup uses the shared five-second deadline and releases the database last. SQLite does not wait on a competing lock, but the deadline cannot interrupt synchronous filesystem I/O. The [MCP server rules](docs/engineering/mcp-server.md#streamable-http) describe the acceptance scenarios; tests use synthetic inputs on loopback, not a live sign-in or deployment.
 
+### Local access revocation
+
+With HTTP core stopped, `sentinel-mcp revoke-access` uses the same explicitly selected private database. The command refuses a missing, occupied or unsupported store rather than creating or migrating one. It ends the stored subscriptions and records the local access cutoff in one transaction. On a subsequent start, protected requests require otherwise valid owner credentials whose signed issuance is provably later than that cutoff. Protected-resource metadata stays token-free. The command does not change the provider, contact a callback or configure an installation. An unknown write outcome is not success; do not repeat it blindly.
+
 ## Where to work
 
 - [Product requirements](docs/prd.md), [technical design](docs/technical-design.md) and [roadmap](docs/roadmap.md): what is going to be built, how, and in which order.

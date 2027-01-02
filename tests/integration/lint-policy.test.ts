@@ -165,6 +165,8 @@ test.each([
 
 test.each([
   [databaseOwner, "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/integration/revoke-access.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
+  ['tests/integration/subscription-store.test.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   ['src/cli.ts', "#!/usr/bin/env node\nimport process from 'node:process';\nprocess.stdout.end();\n"],
   ['scripts/ci/probe.ts', "import { spawnSync } from 'node:child_process';\nexport const run = spawnSync;\n"],
   [
@@ -197,6 +199,8 @@ test.each([
 test.each([
   ['src/storage/probe.ts', "export { DatabaseSync } from 'node:sqlite';\n"],
   [databaseOwner, "export { Database } from 'node:sqlite';\n"],
+  ['tests/integration/revoke-access.test.ts', "export { Database } from 'node:sqlite';\n"],
+  ['tests/integration/subscription-store.test.ts', "export { Database } from 'node:sqlite';\n"],
 ])('keeps Node.js built-in compatibility checks outside the precise SQLite exception', async (file, code) => {
   expect(await violatedRules(file, code)).toContain('n/no-unsupported-features/node-builtins');
 });
@@ -288,6 +292,26 @@ test.each([
     'configuration importing native path parsing',
     'src/configuration/read.ts',
     "export { isAbsolute } from 'node:path';\n",
+  ],
+  [
+    'bootstrap composing local revocation with the shared scope',
+    'src/bootstrap/run.ts',
+    "export * from '#src/access/revoke-access';\nexport { withResources } from '#src/lifecycle/resources';\n",
+  ],
+  [
+    'the subscription service owning its Forms declarations',
+    'src/subscriptions/service.ts',
+    "export { defineForm } from '#src/forms/form';\nexport * from '#src/forms/rules';\n",
+  ],
+  [
+    'the subscription storage adapter using its two type-only boundaries',
+    'src/storage/subscription-operations.ts',
+    "export type * from '#src/subscriptions/service';\nexport type * from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the webhook store adapter using SDK and subscription service types',
+    'src/mcp/http/webhook-store.ts',
+    "export type * from '#src/subscriptions/service';\nexport type { WebhookSubscriptionStore } from '@modelcontextprotocol/server/ext/events';\n",
   ],
 ])('allows %s', async (_witness, filePath, code) => {
   expect(await violatedRules(filePath, code)).toEqual([]);
@@ -450,6 +474,41 @@ test.each([
     'the database owner importing the unapproved native HTTP module',
     databaseOwner,
     "export { request } from 'node:http';\n",
+  ],
+  [
+    'the subscription service importing its concrete storage adapter',
+    'src/subscriptions/service.ts',
+    "export * from '#src/storage/subscription-operations';\n",
+  ],
+  [
+    'the storage adapter treating the service as a value dependency',
+    'src/storage/subscription-operations.ts',
+    "export * from '#src/subscriptions/service';\n",
+  ],
+  [
+    'the shipped dispatcher importing the still unwired webhook adapter',
+    'src/mcp/http/dispatch.ts',
+    "export * from '#src/mcp/http/webhook-store';\n",
+  ],
+  [
+    'the HTTP dispatcher bypassing composition for local revocation',
+    'src/mcp/http/dispatch.ts',
+    "export * from '#src/access/revoke-access';\n",
+  ],
+  [
+    'the command bypassing bootstrap for local revocation',
+    'src/command/run-command.ts',
+    "export * from '#src/access/revoke-access';\n",
+  ],
+  [
+    'the fieldless revocation operation importing concrete SQLite',
+    'src/access/revoke-access.ts',
+    "export * from '#src/storage/subscription-database';\n",
+  ],
+  [
+    'the fieldless revocation operation importing Forms',
+    'src/access/revoke-access.ts',
+    "export * from '#src/forms/form';\n",
   ],
   ...formsCrossings.map(([filePath, specifier]): [string, string, string] => {
     const hashbang = filePath === 'src/cli.ts' ? '#!/usr/bin/env node\n' : '';
