@@ -62,9 +62,16 @@ Prepare is complete. All four decisions are recorded with their sources and reas
 - Fresh Standards and Spec reviewers reported 2 major/3 minor and 2 major/1 minor findings respectively, with overlap. Corrections preserved the exact image input list, covered synchronous transactions and denied deferred writes, hardened the private POSIX path, and corrected the Node floor, I/O limit, traceability and redaction marker. Both original reviewers verified the affected findings, including the remaining transaction-lifetime issue after its focused correction; no open Critical, Major or Minor findings remain. The lint compatibility exception covers only the approved SQLite module reference in the store owner; member compatibility and the execution ban still apply.
 - Two implementers used `openai-codex/gpt-6.2-sol` at `high`; two reviewers used `openai-codex/gpt-6.2-sol` at `xhigh` and rechecked their own findings. Sanitized child receipts were copied and verified by SHA-256 before removing both clean, merged child worktrees and local branches. Integrated receipts were hash-verified and retained outside those worktrees. No pull request, merge to `main` or deployment.
 
+## Dependency checkpoint after G1
+
+- At 11:57:53 MSK on 2027-01-02, the owner directed that SNT-65 establish the architecture foundation first, then that other Tasks adapt to it. The reported SNT-65 checkpoint is Claim `f1ef77aca3b5d03f77870289c4d992ff00f0fe5c` with Prepare in progress, not a verified merge.
+- Preserve the [verified G1 result](#g1-runtime-range-and-exclusive-sqlite-ownership): published Task commit `03dd669072f3a7d484cd1d644f630a27c5ab909a`, checked code `8b638185143ebcb9e724842714e2c7192453a7e6`, 2/6 tickets resolved, 259 unit/integration and 21 distribution cases passed offline, and both review axes closed. The existing evidence is retained and its final receipt was verified by hash. These results apply to the checked code, not to the future adaptation.
+- Keep SNT-13 `claimed` in `automatic` mode. G2 and later work have not started and stay on hold until the SNT-65 merge is verified. Once verified, integrate current `main` into this Task branch. Adapt only SNT-13's existing G1 code and remaining ticket boundaries to the foundation, without duplicating SNT-65 work or changing approved SNT-13 behavior. Run the affected checks before continuing. This records sequencing only; it creates no tracker dependency and changes no card or owner-wait status.
+
 ## Comments
 
 - 2027-01-02: Verified the clean base, board readiness, closed blocker, and absence of an existing claim. No subagents used.
 - 2027-01-02: Recorded the Prepare facts and the four decision outcomes. Callback policy/final acceptance and the public event descriptor wait for the owner. No product scripts, tests or implementation ran; no defect reproduction applies.
 - 2027-01-02T08:39:36Z: The owner answered the two outstanding questions and reaffirmed automatic mode. Dot confirmed both recommended options. Prepare ends at this record, without specification or implementation.
 - 2027-01-02: Integrated and verified G1, resolved 01 and 02, and stopped before G2. The group uses synthetic data and a locally installed package only.
+- 2027-01-02: Recorded the owner's SNT-65-first direction without starting G2 or changing tracker state.
