@@ -117,3 +117,50 @@ Dot directly verified the G2 receipt `d4b94f10ae7ed029a71b45f312b0daa9b4f7ff50` 
 ## G4: Approved G3 and model selection
 
 Dot directly verified G3 publication `bb20eaa27ccf9a6f326c2a2061f7843221103138`, checked head `dc5bf50cd1ac2a4179edc361590d466b70c1c683` on main `a5a0cef507eb71ac52de5bb8c96acc479bc0cab0`, 6/8 resolved, the 326 + 13 gate and exact 16 + 4 offline compile, the 04 and 08 focused receipts, and closure of both review findings. The ordinary `openai-codex/gpt-6.2-sol` selection at `high` was confirmed. Approved work is only 05 and 06 in parallel from that same tip, integrated in that order. The restricted appendix, 98-row neutral crosswalk and 13-owner read proposal stay retained, and SNT-13's separate dependency hold remains in effect.
+
+After the initial G4 candidate, whole-Task Standards found that copying a null-prototype Forms record could turn absent fields into inherited values, violating the already approved F1/F-S01 and ticket 07 cleaned-output contract. Dot decided in automatic mode to permit one reversible correction limited to `src/forms/form.ts` and `tests/unit/forms.test.ts`, including a deterministic regression through the existing Forms seam. Ticket 07 remains resolved; there is no new API, dependency, production consumer or other scope expansion. The same reviewer and the full combined gate must clear the correction before 8/8 is published.
+
+## Changed-area checklist
+
+These are per-item conclusions for the changes in this Task, not the milestone audit owned by SNT-18. See the [refactoring checklist](../../docs/agents/workflow/refactoring-checklist.md) and [coverage table](../../docs/engineering/test-traceability.md). Planned storage and delivery evidence remains with the actual consumer.
+
+| Item | Disposition and evidence |
+| --- | --- |
+| 1 | Clean: [bootstrap](../../src/bootstrap/run.ts) owns the single mode binding; [import contract](../../docs/engineering/imports.md#runtime-owners-and-allowed-imports) lists the exact adapter entries. |
+| 2 | Clean: stdio [owns the empty registry](../../src/mcp/stdio/run-stdio.ts); installed discovery lists no production Event type and HTTP has none. |
+| 3 | N/A: no Watcher decision, scheduler or observation capability was added. |
+| 4 | Clean: separation is enforced for current static owner edges. Execution and production delivery stay out of this Task. |
+| 5 | Clean: the [real policy fixtures](../../tests/integration/lint-policy.test.ts) exercise named edges and reject reverse/private crossings; no new execution exception. |
+| 6 | Clean: transports still use the same SDK and Node facilities; the new isolated Forms engine and rules add no production adapter or replacement protocol. |
+| 7 | Clean: [MCP identity](../../src/metadata.ts), readiness and limits have distinct owners. Independent lifecycle deadlines remain separate. |
+| 8 | N/A: dependencies, lock and manifest are unchanged. |
+| 9 | Clean: Forms reuse is witnessed through a single [synthetic service](../../tests/integration/forms-service.test.ts); no DI container or fake production port. |
+| 10 | Clean: earlier flat modules were removed in the moves; the intentionally unbound Forms interface has direct unit and synthetic use witnesses. |
+| 11 | Clean: existing protocol and domain names are retained; Event and Notification are distinct in the delivery handoff. |
+| 12 | Clean: Forms and its rules have no I/O, and the synthetic service owns its read-only lookup and write boundary. |
+| 13 | Clean after Standards correction: the rule names intermediate lexical path values; path handling remains in its static owner. |
+| 14 | Clean with recorded limit: comments cover unchanged lifecycle constraints and the previously recorded unsupported malformed async Promise; no new use of such callbacks. |
+| 15 | Clean after whole-Task correction: strict DTO/cleaned type checks include exact field presence, including detached own-only Forms values; native adoption has separate proof obligations. |
+| 16 | Clean: unchanged [resource scope](../../src/lifecycle/resources.ts) and its existing regression suite observe acquisition/release. |
+| 17 | Clean: startup and stop order remain covered by the existing HTTP and stdio tests; no new resource owner. |
+| 18 | Clean: existing fixture deadlines and releases remain, and Forms observes its supplied signal without awaiting asynchronous work. |
+| 19 | Clean for current code: old safe runtime codes and Forms validation/cancellation/operational outcomes remain distinct. Native write outcomes are documented for real adopters, not claimed here. |
+| 20 | N/A for execution/input from a Watcher: none added. Existing Events error test still verifies redaction. |
+| 21 | Clean: [logger](../../src/diagnostics/logger.ts) and existing tests preserve the scalar diagnostic contract. |
+| 22 | Clean: [settings reader](../../src/configuration/read.ts) remains the owner of setting validation and safe field errors. |
+| 23 | Clean for current boundaries: HTTP caps are preserved; Forms rules have independent byte/code-point and whole-input witnesses. |
+| 24 | N/A: no production Event-occurrence ID is created by this Task. Existing synthetic Event identity remains covered. |
+| 25 | Clean: CLI remains the process-stream owner and the installed suite verifies protocol stdout. |
+| 26 | N/A for new tools/Event types: none are shipped. No feature or public contract was inferred from the synthetic tests. |
+| 27 | Clean: installed and in-memory tests retain legacy hiding and modern Events advertisement only where the current adapter supports it. |
+| 28 | Clean: the existing CLI, HTTP and stdio contract witnesses were retained and passed the group gate. |
+| 29 | Clean: policy, engine, service fixture and packaged behavior use separate owned interfaces; the fake is not SQLite evidence. |
+| 30 | Clean: the inert [lint fixtures](../../tests/integration/lint-policy.test.ts) show accepted/rejected paths and loss of the intended diagnostic with only the new rule turned off in memory. |
+| 31 | Clean: existing stop/drain tests and synthetic invalid/cancel/read-failure witnesses check specific outcomes and absent effects. |
+| 32 | Clean: checks are offline and synthetic; only existing owned HTTP loopback fixtures, no external service or real credential. |
+| 33 | Clean: installed test child lifetimes remain bounded and awaited and fixture ports checked on release. |
+| 34 | Clean for current guides after the conditional Forms-pipeline update. Historical ticket 01 still has three source links that resolved at its cited G1 revision but were moved later; retain that closed ticket unchanged and read those links against G1. |
+| 35 | Clean: [ADR 0006](../../docs/adr/0006-organize-runtime-by-feature.md) records the current choice without replacing the existing Events, isolation or queue decisions. |
+| 36 | Clean: no suppression, lowered threshold or weakened rule. Targeted review fixes stayed within the approved files and existing gates. |
+
+Additional storage/delivery checklist: N/A to this implementation; its proof is assigned to SNT-13/14/15 in the handoff. Source B43 stays N/A; G43 remains the separate SNT-18 audit. The historical ticket 01 link limitation above is not a current guide or compatibility failure.
