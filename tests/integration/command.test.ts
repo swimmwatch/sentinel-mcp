@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, test } from 'vitest';
-import { runCommand } from '@/command.js';
+import { runCommand } from '@/command/run-command.js';
 import { initializeRequest } from '@tests/helpers/protocol.js';
 import manifest from '../../package.json' with { type: 'json' };
 

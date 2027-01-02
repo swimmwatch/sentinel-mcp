@@ -4,7 +4,7 @@ import { Server as NetServer } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { runCommand } from '@/command.js';
+import { runCommand } from '@/command/run-command.js';
 import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { discoverRequest } from '@tests/helpers/protocol.js';
 import manifest from '../../package.json' with { type: 'json' };

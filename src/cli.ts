@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import process from 'node:process';
-import { runCommand } from '#src/command';
+import { runCommand } from '#src/command/run-command';
 
 const forcedExitDelayMs = 1000;
 const shutdown = new AbortController();

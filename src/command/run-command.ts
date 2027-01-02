@@ -1,6 +1,6 @@
 import type { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { run } from '#src/bootstrap/run';
 import {
   ConfigurationError,
   httpVariables,
@@ -8,14 +8,11 @@ import {
   readConfiguration,
   readHttpConfiguration,
 } from '#src/configuration';
-import { createEvents } from '#src/events';
-import { serveHttp } from '#src/http';
 import { createLogger, logLevels } from '#src/logger';
 import { metadata } from '#src/metadata';
 import { CleanupError } from '#src/resources';
-import { serve } from '#src/server';
 
-export interface CommandContext {
+interface CommandContext {
   readonly args: readonly string[];
   readonly env: NodeJS.ProcessEnv;
   readonly signal: AbortSignal;
@@ -84,12 +81,11 @@ export async function runCommand(context: CommandContext): Promise<number> {
 
   try {
     log = createLogger(readConfiguration(env).logLevel, write);
-    if (action === 'http') {
-      await serveHttp({ configuration: readHttpConfiguration(env), log, signal });
-      return 0;
-    }
-    const transport = new StdioServerTransport(stdin, stdout);
-    await serve({ events: createEvents(log), log, signal, transport });
+    const mode =
+      action === 'http'
+        ? { kind: 'http' as const, configuration: readHttpConfiguration(env) }
+        : { kind: 'stdio' as const, streams: { stdin, stdout } };
+    await run(mode, log, signal);
     return 0;
   } catch (error) {
     if (signal.aborted && error === signal.reason) return 0;

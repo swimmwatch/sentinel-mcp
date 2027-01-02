@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { discover, exchange, httpPorts, readJsonRpc, startProvider } from '@tests/helpers/http-provider.js';
 import { installPackedPackage } from '@tests/helpers/installed-package.js';
-import { initializeRequest } from '@tests/helpers/protocol.js';
+import { discoverRequest, initializeRequest } from '@tests/helpers/protocol.js';
 import { createWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
 
@@ -25,8 +25,8 @@ afterAll(() => {
   workspace.remove();
 });
 
-/** Start the installed command in its default mode and wait for the initialize response. */
-async function startServer(env: NodeJS.ProcessEnv = {}) {
+/** Start the installed stdio command and wait for each requested response. */
+async function startServer(env: NodeJS.ProcessEnv = {}, requests: readonly object[] = [initializeRequest]) {
   const child = spawn(process.execPath, [installed.entry], { cwd: installed.consumer, env });
   onTestFinished(() => {
     child.kill('SIGKILL');
@@ -35,8 +35,16 @@ async function startServer(env: NodeJS.ProcessEnv = {}) {
   const diagnostics = text(child.stderr);
   const stdout: string[] = [];
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
-  child.stdin.write(`${JSON.stringify(initializeRequest)}\n`);
-  await once(child.stdout, 'data');
+  const lines = createInterface({ input: child.stdout });
+  try {
+    for (const request of requests) {
+      const response = once(lines, 'line', { signal: AbortSignal.timeout(processTimeoutMs) });
+      child.stdin.write(`${JSON.stringify(request)}\n`);
+      await response;
+    }
+  } finally {
+    lines.close();
+  }
 
   const finish = async () => {
     const [code, signal] = (await closed) as [number | null, NodeJS.Signals | null];
@@ -44,11 +52,7 @@ async function startServer(env: NodeJS.ProcessEnv = {}) {
     return {
       exit: { code, signal },
       events: events.map((line) => (JSON.parse(line) as { event: string }).event),
-      messages: stdout
-        .join('')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as unknown),
+      messages: stdout.join('').trim().split('\n').map(readJsonRpc),
     };
   };
   return { child, finish };
@@ -240,4 +244,46 @@ test('a leaked resource cannot keep the process alive and is reported by the exi
   } as const;
   const result = spawnSync(process.execPath, ['--import', leak, installed.entry], options);
   expect(result).toMatchObject({ status: 1, signal: null, stdout: '' });
+});
+
+test('the installed command rejects an invalid setting without repeating its value', () => {
+  const marker = 'synthetic-secret';
+  const result = spawnSync(process.execPath, [installed.entry], {
+    cwd: installed.consumer,
+    env: { SENTINEL_MCP_LOG_LEVEL: marker },
+    encoding: 'utf8',
+    timeout: processTimeoutMs,
+  });
+
+  expect(result.stderr.includes(marker)).toBe(false);
+  expect(result).toMatchObject({ status: 1, signal: null, stdout: '' });
+  expect(JSON.parse(result.stderr) as unknown).toMatchObject({
+    level: 'error',
+    component: 'cli',
+    event: 'cli.configuration.rejected',
+    field: 'SENTINEL_MCP_LOG_LEVEL',
+    code: 'invalid_configuration',
+  });
+});
+
+test('modern discovery and Events listing use the installed stdio registry', async () => {
+  const listRequest = { ...discoverRequest, id: 1, method: 'events/list' };
+  const { child, finish } = await startServer({}, [discoverRequest, listRequest]);
+  child.stdin.end();
+
+  const { messages } = await finish();
+  expect(messages).toMatchObject([
+    {
+      jsonrpc: '2.0',
+      id: discoverRequest.id,
+      result: {
+        supportedVersions: ['2026-07-28'],
+        capabilities: { events: {}, extensions: { 'io.modelcontextprotocol/events': {} } },
+        _meta: {
+          'io.modelcontextprotocol/serverInfo': { name: manifest.name, version: manifest.version },
+        },
+      },
+    },
+    { jsonrpc: '2.0', id: listRequest.id, result: { events: [] } },
+  ]);
 });
