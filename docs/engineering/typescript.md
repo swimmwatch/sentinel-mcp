@@ -10,20 +10,78 @@ These rules apply to new and changed code, including tests and scripts. Do not r
 
 ## Expressions and conditions
 
-- Name an intermediate result when it is reused, when its purpose is not obvious or when the computation has several stages. Use a short, clear expression directly.
-- Inside `&&` and `||`, do not nest calls or chain computed lookups. Lint enforces this.
+- Name reused values and meaningful stages of a computation. Choose names that explain what changed. Wrapping a nested calculation does not separate its stages. Leave a cheap, obvious one-stage expression inline rather than inventing a name.
 
   ```ts
-  const cached = readFileSync(archive);
-  if (isPinned && digest(cached) === sha256) return archive;
+  function summarizeInput(text: string) {
+    const parsedRows = parseRows(text);
+    const acceptedRows = validateRows(parsedRows);
+    return summarizeRows(acceptedRows);
+  }
   ```
 
-- Keep evaluation order and short-circuiting when extracting an expression. A guard must still run before the call it protects.
+- Keep a computation where it originally ran: after its guard, within its loop iteration or inside the deferred callback. Preserve evaluation order, short-circuiting and how many times effects run. Here a disabled lookup never normalizes the key or accesses the index:
+
+  ```ts
+  function hasLabel(enabled: boolean, labels: ReadonlySet<string>, rawLabel: string): boolean {
+    if (!enabled || rawLabel.length === 0) return false;
+    const trimmedLabel = rawLabel.trim();
+    const lookupLabel = trimmedLabel.toLowerCase();
+    return labels.has(lookupLabel);
+  }
+  ```
+
+- Use short indexing, arithmetic, conversions and collection callbacks directly when their role is clear. Use idiomatic declarative objects and fluent builders; name complex arguments or results even there. Keep a coherent builder chain together, but name the built result before passing it on.
+
+  ```ts
+  const labels = rows.map((row) => row.label);
+  sendPage(labels.slice(0, pageSize));
+  renderList({ labels, emptyMessage: 'No labels' });
+
+  const batchPlan = planBatch().limit(pageSize).ordered().build();
+  runBatch(batchPlan);
+  ```
+
+- A short callback can stay inline. Name a multistage callback for its role, but pass the function, not the result of calling it:
+
+  ```ts
+  function publishSummary(): void {
+    const currentRows = loadRows();
+    const summary = summarizeRows(currentRows);
+    publish(summary);
+  }
+
+  afterRefresh(publishSummary);
+  ```
+
+- In operands of `&&` or `||`, ESLint's `sentinel/compound-conditions` rejects nested calls or constructions and a member access on a call, construction or computed lookup result. A simple call or lookup is allowed. The rule skips deferred bodies when checking the surrounding operand and does not check `??` on its own. Extract within the existing guard rather than computing the guarded expression eagerly.
 - Name limits, timeouts and protocol identifiers in the narrowest scope that owns them. Keep equal but unrelated values separate.
+
+## Calls, formatting and complexity
+
+- Let [Prettier](../../.prettierrc.json) wrap calls, signatures and imports: `printWidth` is a target of 110 columns, not a hard limit, and `trailingComma: all` adds commas where permitted in multiline constructs. Do not force a line break based on the number of arguments or wrap a long line in place of simplifying it.
+- Use positional arguments when their role reads clearly, such as `findLabel(labelId)`. Use a typed options object for related named settings, unclear flags or multiple optional settings. Do not introduce an options object just to change layout.
+
+  ```ts
+  interface PreviewOptions {
+    readonly maxCharacters: number;
+    readonly preserveLineBreaks: boolean;
+  }
+
+  function previewText(text: string, options: PreviewOptions): string {
+    const visibleText = options.preserveLineBreaks ? text : text.replaceAll('\n', ' ');
+    return visibleText.slice(0, options.maxCharacters);
+  }
+
+  previewText('First line\nSecond line', { maxCharacters: 80, preserveLineBreaks: false });
+  ```
+
+- [ESLint](../../eslint.config.js) limits cyclomatic complexity to 15, cognitive complexity to 20, block nesting to 4, and function length to 120 lines excluding blank lines and comments. Simplify the logic or split real responsibilities; a comment does not waive these checks.
 
 ## Resources, cancellation and errors
 
 - The code that acquires a resource owns its release. If acquisition fails halfway, it cleans up its own partial result.
+- Name resources and substantial state at the owner. For example, open one client for a run and pass it to the operations that share it. Two clients owned by separate runs remain independent even if their settings match. Do not move ownership into a singleton or cache merely to avoid construction.
 - Release resources in reverse order, once, on success, failure and cancellation. Give cleanup its own time limit.
 - Keep the original error when cleanup also fails. Report both.
 - Pass an `AbortSignal` to every operation that can wait. Cancellation stops further work. It does not undo completed effects.
