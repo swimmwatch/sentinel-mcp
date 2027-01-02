@@ -1,0 +1,20 @@
+# 05: Enforce directed imports through the existing lint gate
+
+**What to build:** A maintainer can use the approved entry and typed interfaces, and normal lint reliably rejects private cross-feature imports or cycles even through alternate syntax. The same real lint harness demonstrates that each failing witness depends on the new guard.
+
+**Blocked by:** [04](04-own-runtime-invariants.md), verified G3. Does not depend on 06.
+
+**Status:** ready-for-agent
+
+**Inputs:** [Spec dependency rule](../spec.md#L56-L60), [AC1 evidence](../spec.md#L93-L99), [Prepare exact graph and witnesses](../prepare.md#L31-L47), [runtime ESLint configuration](../../../eslint.config.js#L93-L134), [real lint fixtures](../../../tests/integration/lint-policy.test.ts#L1-L59), [production alias](../../../package.json#L11-L26) and [tooling aliases](../../../tsconfig.json#L5-L8). Read the integrated G3 modules for exact directions. Matrix: A05, A18–A22, A42, T26; AC1 and evidence for AC4.
+
+**Exact write set (ticket branch):** Add `scripts/lint/source-boundaries.ts` as a local ESLint rule module (not a command or runtime script); edit `eslint.config.js` and `tests/integration/lint-policy.test.ts`. Shape the rule against actual G3 roles. Do not edit source imports, documents, manifests, runner configuration or policy suppressions to make the fixtures pass. Runtime surprises go to the coordinator, who resolves the implicated owner before the group gate.
+
+**Focused checks:** `npx vitest run tests/integration/lint-policy.test.ts`, `npm run lint` and `npm run typecheck`; use the combined gate for archive and product coverage. Use inert text in the current `lintText` fixture harness. Disable only the new rule in memory for the proof, never production checks or unrelated rules.
+
+## Acceptance criteria
+
+- [ ] The rule applies to the actual runtime TS graph with strictly descending, named allowed edges. Normalized alias, relative and nested paths, tooling alias classification, static value/type imports, named/star/type re-exports and literal TS import types obey the same contract. No blanket same-owner/same-rank or indirect SDK/private-entry exception; TypeScript still owns existence/resolution.
+- [ ] A real HTTP entry-to-admission import and dispatcher-to-admission type edge pass. Bootstrap bypasses, nested feature crossing, type/re-export/literal type variants, unauthorized external dependencies, and a reverse edge closing a deliberate cycle fail with the new rule's diagnostic. The cycle's forward edge passes; same-rank crossing is rejected too.
+- [ ] On each prohibited fixture the intended diagnostic disappears when only the new rule is turned off in the test instance. The existing assertion would no longer pass. No fixture executes and no source policy bypass ships.
+- [ ] Existing no-execution, process-stdout, runtime-dependency and strict type/size checks keep their strength and existing CLI exception. Current production sources pass lint without broad ignores, special tooling aliases or a new dependency. State the actual limits: not a runtime loader, symlink or isolation check.

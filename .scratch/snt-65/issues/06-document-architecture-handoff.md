@@ -1,0 +1,20 @@
+# 06: Publish the architecture and consumer handoff in the engineering guides
+
+**What to build:** A maintainer can locate every current responsibility and authorized dependency direction, see evidence for each changed rule, and identify the first real consumer of a deferred mechanism. SNT-13 receives a precise handoff without changing its branch or prematurely implementing persistence.
+
+**Blocked by:** [04](04-own-runtime-invariants.md), verified G3. Does not depend on 05 to draft or run documentation checks; the integrated G4 review must reconcile its claims with 05's actual policy and tests.
+
+**Status:** ready-for-agent
+
+**Inputs:** [Spec storage and workflow decisions](../spec.md#L68-L87), [AC3 and AC4](../spec.md#L93-L101), [all 89 source rows](../source-matrix.md), [pinned DSL-61 evidence](../dsl-61-evidence.md#row-trace) and [pinned DSL-54 evidence](../dsl-54-evidence.md#trace), [Prepare decisions and handoff](../prepare.md#L71-L84), [SNT-13 G1 checkpoint](https://github.com/swimmwatch/sentinel-mcp/blob/8435ea2505a2062466d7b8a25395488a8c17ef2f/.scratch/snt-13/task.md#L56-L69), and [Sentinel's checklist](../../../docs/agents/workflow/refactoring-checklist.md#L5-L55). Refer to the [map's one-to-one trace](../ticket-map.md#coverage-of-the-approved-specification) for primary row accounting; AC3/AC4 and the documentation of AC1/AC2.
+
+**Exact write set (ticket branch):** Edit `AGENTS.md` only where placement guidance changes, `CONTRIBUTING.md`, `docs/engineering/imports.md`, `docs/engineering/test-traceability.md`, `docs/agents/workflow/refactoring-checklist.md` and `docs/stdio-container.md`. Add `docs/adr/0006-organize-runtime-by-feature.md` for the agreed architecture trade-off. Do not edit ADRs 0001/0002/0004, `WORKFLOW.md`, the source trace or another Task's evidence. No lint/config/configuration, test, policy source, runtime or deployment changes. Link the existing ESLint configuration and test harness so documentation link checks work without 05's in-flight branch. Record coverage and expected observations, not a CI/test pass.
+
+**Focused checks:** `npx vitest run tests/integration/documentation.test.ts`, read back the guide links/section references, and verify 44 + 45 unique source rows have their joined evidence and explicit named owners or N/A. Compare the placement map against the actual G3 files and the approved graph; on G4 integration compare against 05's rule IDs, fixtures and limits. Do not replay old image or source-project evidence.
+
+## Acceptance criteria
+
+- [ ] The placement/import guidance and new ADR match the actual CLI, bootstrap, adapters and owned leaves; updates to affected checklist items and `ENG-IMPORT-01` describe observable allowed/rejected proof without weakening `ENG-EXEC-01` or the existing safety gates. Archived SNT-11 image evidence remains pinned to its own inputs.
+- [ ] The trace retains all 89 IDs with source, checks and dispositions (including A20's actual local setting, A35's documentation-only change, separate B43/G43 and T45's residual gaps). It distinguishes evidence here from future owners' requirements and reasoned N/A. Keep current English commits, Russian PR and existing required checks; document the internal versus user-visible release-notes rule without a changelog, trigger or publication.
+- [ ] Document the typed application/repository/adapter ownership contract, native atomic SQLite, private copy and readiness, confirmed/known non-commit/unknown outcomes and recovery-before-retry. Assign actual storage to SNT-13 and Event/queue and post-commit delivery to SNT-14/15; require their real test evidence later, not invented current storage code or a claim that those checks ran here.
+- [ ] Document the published G1 checkpoint and the precise order: hold G2+, wait for verified SNT-65 merge, take that main in SNT-13, adapt G1 and remaining interfaces, and repeat focused and full checks before G2. Preserve readiness ownership, exclusive store ownership through drain, stable storage failures through an allowed seam and the exact moved SQLite exception and witnesses if needed. SNT-12 remains independent; no other Task is modified.
