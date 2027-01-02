@@ -117,6 +117,7 @@ const roles = new Map<string, Role>([
     'src/mcp/http/events',
     {
       rank: 1,
+      local: { 'src/events/test-event': 'value' },
       external: {
         '@modelcontextprotocol/server': 'value',
         '@modelcontextprotocol/server/ext/events': 'value',

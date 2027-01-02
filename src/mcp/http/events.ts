@@ -20,6 +20,7 @@ import {
   EventsExtension,
   type WebhookSubscriptionStore,
 } from '@modelcontextprotocol/server/ext/events';
+import { testEventName, testEventPayloadSchema } from '#src/events/test-event';
 
 const webhookTtlMs = 24 * 60 * 60 * 1000;
 const verificationFailed = -32_015;
@@ -153,17 +154,12 @@ export function createHttpEvents(webhookStore: WebhookSubscriptionStore, princip
     webhookSender: () => Promise.resolve({ error: 'connection_refused' }),
     onerror: () => undefined,
   });
-  registry.registerEvent('server.test', {
+  registry.registerEvent(testEventName, {
     emitOnly: true,
     replay: false,
     delivery: { poll: false, push: false },
     inputSchema: fromJsonSchema(emptyArguments),
-    payloadSchema: fromJsonSchema({
-      type: 'object',
-      properties: { summary: text },
-      required: ['summary'],
-      additionalProperties: false,
-    }),
+    payloadSchema: fromJsonSchema(testEventPayloadSchema),
   });
 
   const setupProtocol = createHttpEventsProtocol();

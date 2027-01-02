@@ -336,6 +336,11 @@ test.each([
     "export { createHttpEvents } from '#src/mcp/http/events';\n",
   ],
   [
+    'HTTP Events registering the shared technical Event name and payload schema',
+    'src/mcp/http/events.ts',
+    "export { testEventName, testEventPayloadSchema } from '#src/events/test-event';\n",
+  ],
+  [
     'the Event service using its technical definition',
     'src/events/record-test-event.ts',
     "export { createTestEvent } from '#src/events/test-event';\n",
@@ -601,6 +606,16 @@ test.each([
     'the Event service importing the HTTP descriptor instead of the technical Event',
     'src/events/record-test-event.ts',
     "export { createHttpEvents } from '#src/mcp/http/events';\n",
+  ],
+  [
+    'HTTP Events bypassing composition for the local Event service',
+    'src/mcp/http/events.ts',
+    "export { createTestEventRecorder } from '#src/events/record-test-event';\n",
+  ],
+  [
+    'stdio reaching the HTTP-only technical Event definition',
+    'src/mcp/stdio/events.ts',
+    "export { testEventName, testEventPayloadSchema } from '#src/events/test-event';\n",
   ],
   [
     'the Event service directly importing the hash primitive owned by the technical Event',

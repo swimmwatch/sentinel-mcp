@@ -1,7 +1,8 @@
 import { join } from 'node:path';
-import { DatabaseSync, type SQLInputValue, StatementSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { createTestEventRecorder, type RecordTestEventResult } from '@/events/record-test-event.js';
+import { StorageWriteError } from '@/storage/failure.js';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
 import { sqliteSubscriptions } from '@/storage/subscription-operations.js';
 import { sqliteTestEventRecording } from '@/storage/test-event-operations.js';
@@ -121,21 +122,50 @@ test('contending calls share a durable rolling window and its exact boundary', a
   expect(boundary.state?.installation_id === inside.state?.installation_id).toBe(true);
 });
 
-test('the first sequence on a different installation has a different opaque Event ID', () => {
-  const directory = temporaryWorkspace();
-  const first = open(join(directory, 'first.sqlite'));
-  const before = readback(first.database).state;
-  const a = first.recorder.record(live);
-  expect(readback(first.database).state?.last_sequence).toBe(1);
-  first.database.close();
+const referenceInstallation = '10'.repeat(16);
+const referenceId = '53721cac1469fd75ba62c53603ae82c022dd17f75008d848774a19e624957d4e';
 
-  const second = open(join(directory, 'second.sqlite'));
-  const other = readback(second.database).state;
-  expect(before?.installation_id === other?.installation_id).toBe(false);
-  const b = second.recorder.record(live);
-  if (a.kind !== 'ok' || b.kind !== 'ok') throw new Error('Expected two independent recordings');
-  expect(a.eventId === b.eventId).toBe(false);
-  expect(readback(second.database).state?.last_sequence).toBe(1);
+// Fixed sha256sum reference results for the internal server.test namespace, not a public ID format.
+test.each([
+  ['reference', referenceInstallation, 42, start, referenceId],
+  ['same allocation, later occurrence', referenceInstallation, 42, start + minute, referenceId],
+  [
+    'different installation',
+    '20'.repeat(16),
+    42,
+    start,
+    '13ff2323ed091495a0eb3f4fb8b73b9f85bb9e4d2f5da49eff11e2d7818c5b5f',
+  ],
+  [
+    'advanced durable sequence',
+    referenceInstallation,
+    43,
+    start,
+    'aa7c8208b278dd78f5fb9472062aca326907020a9e69d00f430d5f98e6a0cb0e',
+  ],
+] as const)('uses the opaque ID reference for %s', (_case, installation, sequence, at, expectedId) => {
+  const path = join(temporaryWorkspace(), 'database.sqlite');
+  const { database } = open(path);
+  database.write((access) =>
+    access.run(
+      'UPDATE event_state SET installation_id = ?, last_sequence = ?, last_recorded_at_ms = ?',
+      installation,
+      sequence - 1,
+      start - minute,
+    ),
+  );
+  database.close();
+
+  const store = open(path, 'existing');
+  store.setTime(at);
+  const result = store.recorder.record(live);
+  if (result.kind !== 'ok') throw new Error(result.kind);
+  expect(result.eventId === expectedId).toBe(true);
+  const persisted = readback(store.database);
+  expect(persisted.events).toHaveLength(1);
+  expect(persisted.events[0]?.event_id === expectedId).toBe(true);
+  expect(persisted.state?.installation_id === installation).toBe(true);
+  expect(persisted.state?.last_sequence).toBe(sequence);
 });
 
 test('an invalid generated occurrence leaves no publishable Event or admission effect', () => {
@@ -148,6 +178,28 @@ test('an invalid generated occurrence leaves no publishable Event or admission e
   expect(persisted.state?.last_sequence).toBe(0);
   expect(persisted.state?.last_recorded_at_ms).toBeNull();
   store.setTime(start);
+  expect(store.recorder.record(live).kind).toBe('ok');
+});
+
+test.each([
+  ['non-UTC representation of the occurrence', '2027-01-15T09:00:00.000+01:00'],
+  ['UTC representation of a different occurrence', '2027-01-15T08:00:00.001Z'],
+])('rejects a generated envelope with a %s before recording', (_case, timestamp) => {
+  const store = open(join(temporaryWorkspace(), 'database.sqlite'));
+  const format = vi.spyOn(Date.prototype, 'toISOString').mockReturnValueOnce(timestamp);
+  let result: RecordTestEventResult;
+  try {
+    result = store.recorder.record(live);
+  } finally {
+    format.mockRestore();
+  }
+
+  expect(result.kind).toBe('operational-failure');
+  const persisted = readback(store.database);
+  expect(persisted.events).toHaveLength(0);
+  expect(persisted.attempts).toHaveLength(0);
+  expect(persisted.state?.last_sequence).toBe(0);
+  expect(persisted.state?.last_recorded_at_ms).toBeNull();
   expect(store.recorder.record(live).kind).toBe('ok');
 });
 
@@ -215,56 +267,46 @@ test('a malformed matching subscription does not appear absent or leave an Event
   expect(persisted.state?.last_sequence).toBe(0);
 });
 
-function breakSecondAttempt() {
-  const run: unknown = Reflect.get(StatementSync.prototype, 'run');
-  if (typeof run !== 'function') throw new Error('Expected native SQLite run');
-  let attempts = 0;
-  let constraints = 0;
-  const spy = vi.spyOn(StatementSync.prototype, 'run').mockImplementation(function (
-    this: StatementSync,
-    first: Record<string, SQLInputValue>,
-    ...tail: SQLInputValue[]
-  ) {
-    const inserting = this.sourceSQL.startsWith('INSERT INTO first_attempts');
-    if (inserting) attempts++;
-    // Let SQLite reject the second actual dependent write after the first was written.
-    const values = inserting && attempts === 2 ? tail.toSpliced(1, 1, 0) : tail;
-    try {
-      return Reflect.apply(run, this, [first, ...values]) as ReturnType<StatementSync['run']>;
-    } catch (error) {
-      if (error instanceof Error && 'errcode' in error && error.errcode === 275) constraints++;
-      throw error;
-    }
+function rejectSecondNativeAttempt(database: ReturnType<typeof openSubscriptionDatabase>) {
+  // The connection-local trigger sees the actual pending effects without altering the durable schema.
+  database.write((access) => {
+    access.run(`CREATE TEMP TABLE recording_rollback_fixture (
+      permitted INTEGER CONSTRAINT synthetic_second_attempt CHECK (permitted = 1)
+    ) STRICT`);
+    access.run(`CREATE TEMP TRIGGER recording_rollback_before_attempt
+      BEFORE INSERT ON main.first_attempts
+      WHEN EXISTS (
+        SELECT 1 FROM main.first_attempts AS previous
+        JOIN main.events AS event ON event.event_id = previous.event_id
+        JOIN main.event_state AS allocation ON allocation.last_recorded_at_ms = event.occurred_at_ms
+        WHERE previous.event_id = NEW.event_id AND previous.state = 'unstarted' AND allocation.last_sequence = 1
+      )
+      BEGIN
+        INSERT INTO recording_rollback_fixture VALUES (0);
+      END`);
   });
-
-  return { hits: () => ({ attempts, constraints }), restore: () => spy.mockRestore() };
 }
 
-function observeNativeRecording() {
-  const prepare: unknown = Reflect.get(DatabaseSync.prototype, 'prepare');
-  if (typeof prepare !== 'function') throw new Error('Expected native SQLite prepare');
-  const connections = new Set<DatabaseSync>();
-  const statements: { step: string; inTransaction: boolean }[] = [];
-  const stages = [
-    ['SELECT singleton, installation_id', 'admission'],
-    ['SELECT id, generation,', 'selection'],
-    ['UPDATE event_state SET last_sequence', 'allocation'],
-    ['INSERT INTO events', 'event'],
-    ['INSERT INTO first_attempts', 'attempt'],
-  ] as const;
-  const spy = vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (
-    this: DatabaseSync,
-    sql,
-  ) {
-    const stage = stages.find(([prefix]) => sql.startsWith(prefix));
-    if (stage) {
-      connections.add(this);
-      statements.push({ step: stage[1], inTransaction: this.isTransaction });
-    }
-    return Reflect.apply(prepare, this, [sql]) as StatementSync;
-  });
+test('the native rollback fixture does not fail recording with only one eligible attempt', () => {
+  const { database, recorder } = open(join(temporaryWorkspace(), 'database.sqlite'));
+  const service = createSubscriptionService(sqliteSubscriptions(database), principal, live, () => start - 1);
+  expect(service.save(subscription('selected'))).toEqual({ kind: 'ok', value: 1 });
+  expect(service.save(subscription('expired', start))).toEqual({ kind: 'ok', value: 2 });
+  rejectSecondNativeAttempt(database);
 
-  return { connections, statements, restore: () => spy.mockRestore() };
+  expect(recorder.record(live).kind).toBe('ok');
+  expect(database.isReady()).toBe(true);
+  expect(readback(database).attempts.map(({ subscription_generation }) => subscription_generation)).toEqual([
+    1,
+  ]);
+});
+
+function expectNativeFixtureConstraint(failure: unknown) {
+  if (!(failure instanceof StorageWriteError)) throw new Error('Expected a native owner write failure');
+  const cause: unknown = failure.cause;
+  if (!(cause instanceof Error)) throw new Error('Expected the native constraint as cause');
+  expect('errcode' in cause && cause.errcode === 275).toBe(true); // SQLITE_CONSTRAINT_CHECK
+  expect(cause.message.includes('synthetic_second_attempt')).toBe(true);
 }
 
 test('a native constraint rolls back allocation, rate, Event and the earlier attempt in one scope', () => {
@@ -274,28 +316,15 @@ test('a native constraint rolls back allocation, rate, Event and the earlier att
   expect(service.save(subscription('first'))).toEqual({ kind: 'ok', value: 1 });
   expect(service.save(subscription('second'))).toEqual({ kind: 'ok', value: 2 });
 
+  rejectSecondNativeAttempt(database);
   const write = vi.spyOn(database, 'write');
-  const observed = observeNativeRecording();
-  const fault = breakSecondAttempt();
-  try {
-    expectRefusal(recorder.record(live), 'not_committed');
-  } finally {
-    fault.restore();
-    observed.restore();
-  }
-  expect(fault.hits()).toEqual({ attempts: 2, constraints: 1 });
-  expect(write).toHaveBeenCalledTimes(1);
-  expect(observed.connections.size).toBe(1);
-  expect(observed.statements.map(({ step }) => step)).toEqual([
-    'admission',
-    'selection',
-    'allocation',
-    'event',
-    'attempt',
-    'attempt',
-  ]);
-  expect(observed.statements.every(({ inTransaction }) => inTransaction)).toBe(true);
+  expectRefusal(recorder.record(live), 'not_committed');
   expect(database.isReady()).toBe(false);
+  expectRefusal(recorder.record(live), 'unavailable');
+  expect(write).toHaveBeenCalledTimes(1);
+  const [scope] = write.mock.results;
+  expect(scope?.type).toBe('throw');
+  expectNativeFixtureConstraint(scope?.value);
   database.close();
 
   const recovered = open(path, 'existing');
@@ -307,8 +336,10 @@ test('a native constraint rolls back allocation, rate, Event and the earlier att
   expect(recovered.recorder.record(live).kind).toBe('ok');
   const afterCommit = readback(recovered.database);
   expect(afterCommit.events).toHaveLength(1);
+  expect(afterCommit.events[0]?.occurred_at_ms).toBe(start);
   expect(afterCommit.attempts).toHaveLength(2);
   expect(afterCommit.state?.last_sequence).toBe(1);
+  expect(afterCommit.state?.last_recorded_at_ms).toBe(start);
 });
 
 function afterNativeEventCommit(path: string, notice: () => void) {
@@ -316,10 +347,12 @@ function afterNativeEventCommit(path: string, notice: () => void) {
   if (typeof exec !== 'function') throw new Error('Expected native SQLite exec');
   let commits = 0;
   const spy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) {
-    const onCommit = sql === 'COMMIT' && this.location() === path;
-    const pending = onCommit ? this.prepare('SELECT last_sequence FROM event_state').get() : undefined;
+    const ownedScope = this.isTransaction && this.location() === path;
     Reflect.apply(exec, this, [sql]);
-    if (pending?.last_sequence === 1) {
+    if (!ownedScope || this.isTransaction) return;
+
+    const saved = this.prepare('SELECT last_sequence FROM event_state').get();
+    if (saved?.last_sequence === 1) {
       commits++;
       notice();
     }

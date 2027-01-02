@@ -180,7 +180,27 @@ test('the shipped closed policy cannot read or change subscription state', async
   const call = connect(options);
   const refused = { error: { code: -32024 } };
   const list = await call('events/list', {});
-  expect(list).toMatchObject({ result: { events: [{ name }] } });
+  expect(list).toEqual({
+    jsonrpc: '2.0',
+    id: 0,
+    result: {
+      _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'events-fixture', version: '1' } },
+      resultType: 'complete',
+      events: [
+        {
+          name: 'server.test',
+          delivery: ['webhook'],
+          inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+          payloadSchema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { summary: { type: 'string' } },
+            required: ['summary'],
+          },
+        },
+      ],
+    },
+  });
   expect(await call('events/subscribe', subscription)).toMatchObject(refused);
   expect(await call('events/unsubscribe', target)).toMatchObject(refused);
   expect(storeOperation).not.toHaveBeenCalled();
