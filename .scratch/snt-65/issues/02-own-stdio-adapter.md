@@ -4,7 +4,7 @@
 
 **Blocked by:** [01](01-compose-existing-modes.md), verified G1.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Spec adapter ownership](../spec.md#L44-L54), [stdio/lifetime contract](../spec.md#L64-L66), [Prepare stdio map](../prepare.md#L18-L19), [base connection](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/server.ts#L11-L59), [base Events factory](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/events.ts#L1-L15), [existing in-memory cases](../../../tests/integration/events.test.ts#L14-L105), [Events guide](../../../docs/engineering/events.md#L5-L19), and the stdio entry introduced by 01. Matrix: A04, A28; AC1 ownership and AC2 behavior.
 
@@ -14,9 +14,9 @@
 
 ## Acceptance criteria
 
-- [ ] The stdio entry instantiates the real transport and empty registry; the connection keeps SDK negotiation, completion and scoped shutdown private to stdio. No old flat source shims or new package exports remain.
-- [ ] The existing client observes modern capability advertisement and legacy hiding, synthetic matching and event identity, and no new production event type or HTTP registry attachment.
-- [ ] The same in-memory cases prove stop with an open subscription and safe diagnostics without synthetic event content. The guide distinguishes the synthetic test behavior from the empty production registry.
+- [x] The stdio entry instantiates the real transport and empty registry; the connection keeps SDK negotiation, completion and scoped shutdown private to stdio. No old flat source shims or new package exports remain.
+- [x] The existing client observes modern capability advertisement and legacy hiding, synthetic matching and event identity, and no new production event type or HTTP registry attachment.
+- [x] The same in-memory cases prove stop with an open subscription and safe diagnostics without synthetic event content. The guide distinguishes the synthetic test behavior from the empty production registry.
 
 ## Rule-to-test self-check
 
@@ -28,3 +28,5 @@
 | Empty production registry, no new event type, no HTTP attachment. | The guide distinguishes the production adapter and synthetic fixture; the existing installed-product checks are separate evidence and remain part of the integrated gate. |
 
 Focused receipt at `7652c65a2351265708b4e95ed3d0802dbe1158e4`: baseline and moved tests each passed 5/5; locked offline install, baseline and candidate builds, emitted-path inspection, exact path check, Git whitespace and Conventional Commit checks exited 0. No listener was opened for the in-memory ticket checks. The group gate and independent reviews are separate.
+
+Resolved on the [checked G2 tree](../task.md#g2-checked-result); neither independent review reported a stdio finding. The combined local gate retained the existing installed-product checks.

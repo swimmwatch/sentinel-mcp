@@ -4,7 +4,7 @@
 
 **Blocked by:** [01](01-compose-existing-modes.md), verified G1. Does not depend on 02.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Inputs:** [Spec typed ownership and directed seam](../spec.md#L44-L66), [Prepare configuration and HTTP map](../prepare.md#L17-L22), [base settings](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/configuration.ts#L16-L42) and [HTTP reader](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/configuration.ts#L125-L162), [base HTTP lifetime](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http.ts#L39-L70) and [readiness](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http.ts#L95-L129), [base admission](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http-boundary.ts#L28-L85), [base dispatcher](https://github.com/swimmwatch/sentinel-mcp/blob/1ac99b004f64d440a17e175fbb1104e2c5731e14/src/http-mcp.ts#L145-L249), and [existing SNT-10 observations](../../../docs/engineering/test-traceability.md#L24-L38). Matrix: A02, A09, A15, T07 and T17 (current HTTP only); AC1 ownership and AC2 behavior.
 
@@ -17,10 +17,10 @@
 
 ## Acceptance criteria
 
-- [ ] The bootstrap binds the HTTP runtime entrance with validated settings, a typed diagnostic sink and stop signal, never with HTTP or SDK internals. Admission owns the callback type; dispatch implements it and exposes its scoped release to the runtime. No flat HTTP/configuration shims remain.
-- [ ] Mode-specific settings and fixed failure categories behave as before, and the same HTTP lifetime predicate feeds admission and health. Dispatcher/health/MCP acquisition and reverse release order, not-ready during drain, partial-start rollback and bounded failure remain observable.
-- [ ] Existing cases still cover token-free metadata, owner authorization and refusal before body consumption, stateless discovery, size/capacity, cancellation and safe error/log redaction, with no wire, policy or SDK order change.
-- [ ] The deferred SQLite-dependent readiness and typed storage failure mapping remain SNT-13 work; there is no persistence, new authentication path or callback behavior here.
+- [x] The bootstrap binds the HTTP runtime entrance with validated settings, a typed diagnostic sink and stop signal, never with HTTP or SDK internals. Admission owns the callback type; dispatch implements it and exposes its scoped release to the runtime. No flat HTTP/configuration shims remain.
+- [x] Mode-specific settings and fixed failure categories behave as before, and the same HTTP lifetime predicate feeds admission and health. Dispatcher/health/MCP acquisition and reverse release order, not-ready during drain, partial-start rollback and bounded failure remain observable.
+- [x] Existing cases still cover token-free metadata, owner authorization and refusal before body consumption, stateless discovery, size/capacity, cancellation and safe error/log redaction, with no wire, policy or SDK order change.
+- [x] The deferred SQLite-dependent readiness and typed storage failure mapping remain SNT-13 work; there is no persistence, new authentication path or callback behavior here.
 
 ## Rule-to-test self-check
 
@@ -32,3 +32,5 @@
 | T17: storage-dependent behavior remains with SNT-13; no current SQLite, callback or authentication change. | Exact scope: four moves, one HTTP settings type, and import-only caller edits. Neither HTTP integration nor distribution fixtures changed. Full product coverage of the integrated group remains separate. |
 
 Focused receipt at `0d44d0789c6fc11e3b76b0ed21c9a39d51172890`: baseline and post-move suites each passed 68/68 across six files; locked offline install, typecheck, scoped ESLint/format, compile and type-erasure inspection, exact path check, whitespace and Conventional Commit checks all exited 0. Existing synthetic fixture teardown confirmed release of owned listeners. No additional listeners, probes or credentialed operations were used.
+
+Resolved on the [checked G2 tree](../task.md#g2-checked-result); neither independent review reported an HTTP finding. The group compared the emitted executable bodies and retained the ordinary installed-package results.
