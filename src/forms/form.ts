@@ -14,8 +14,8 @@ type ShapePath<Shape, Index extends number | '*'> =
 
 type PathKey<Shape> = Exclude<FieldKey<Shape>, '*' | ''>;
 
-interface CatalogEntry {
-  readonly path: CatalogPath;
+interface CatalogEntry<Path extends CatalogPath = CatalogPath> {
+  readonly path: Path;
   readonly codes: readonly string[];
 }
 
@@ -76,10 +76,10 @@ type Evaluate<Input, Context, Output> = (input: Input, walk: Walk<Context>, path
 
 const engine = Symbol('Forms engine');
 
-interface Node<Input, Context, Output> {
+interface Node<Input, Context, Output, Path extends CatalogPath = ShapePath<Input, number | '*'>> {
   readonly [engine]: {
     readonly evaluate: Evaluate<Input, Context, Output>;
-    readonly entries: readonly CatalogEntry[];
+    readonly entries: readonly CatalogEntry<Path>[];
   };
 }
 
@@ -113,6 +113,7 @@ type Fields<Input, Context, Values> = {
 };
 
 interface Definition<Input, Context, Values, Output> {
+  readonly keys: readonly FieldKey<Input>[];
   readonly fields: Fields<Input, Context, Values>;
   readonly partial?: true | readonly FieldKey<Input>[];
   readonly clean: {
@@ -197,7 +198,7 @@ function refuseAsyncResult(value: unknown): boolean {
     const discard = () => undefined;
     void Promise.prototype.then.call(value, discard, discard);
   } catch {
-    // This is still an invalid callback result if it only resembles a Promise.
+    // Foreign thenables and malformed Promises that refuse intrinsic observation are unsupported.
   }
   return true;
 }
@@ -350,20 +351,23 @@ function validatorIssues(
 }
 
 export function field<Input, Context, Output>(
-  checks: Checks<Input, Context> & { readonly clean: FieldClean<Input, Context, Output> },
-): Node<Input, Context, Output>;
+  checks: ChecksWithoutClean<Input, Context> | undefined,
+  clean: FieldClean<Input, Context, Output>,
+): Node<Input, Context, Output, readonly []>;
 export function field<Input, Context>(
   checks?: ChecksWithoutClean<Input, Context>,
-): Node<Input, Context, Input>;
+): Node<Input, Context, Input, readonly []>;
 export function field<Input, Context, Output>(
-  checks: Checks<Input, Context> & { readonly clean?: FieldClean<Input, Context, Output> } = {},
-): Node<Input, Context, Input | Output> {
-  return checkedNode(checks, (value) => ({ value }), [], checks.clean);
+  checks: Checks<Input, Context> = {},
+  clean?: FieldClean<Input, Context, Output>,
+): Node<Input, Context, Input | Output, readonly []> {
+  return checkedNode(checks, (value) => ({ value }), [], clean);
 }
 
 export function child<Input extends object, Context, Value, Output>(
   form: Form<Input, Context, Value>,
-  checks: Checks<Input, Context> & { readonly clean: FieldClean<Value, Context, Output> },
+  checks: ChecksWithoutClean<Input, Context> | undefined,
+  clean: FieldClean<Value, Context, Output>,
 ): Node<Input, Context, Output>;
 export function child<Input extends object, Context, Value>(
   form: Form<Input, Context, Value>,
@@ -371,15 +375,17 @@ export function child<Input extends object, Context, Value>(
 ): Node<Input, Context, Value>;
 export function child<Input extends object, Context, Value, Output>(
   form: Form<Input, Context, Value>,
-  checks: Checks<Input, Context> & { readonly clean?: FieldClean<Value, Context, Output> } = {},
+  checks: Checks<Input, Context> = {},
+  clean?: FieldClean<Value, Context, Output>,
 ): Node<Input, Context, Value | Output> {
   const { evaluate, entries } = compiled(form);
-  return checkedNode(checks, evaluate, entries, checks.clean);
+  return checkedNode(checks, evaluate, entries, clean);
 }
 
 export function list<Input, Context, Value, Output>(
   item: Node<Input, Context, Value>,
-  checks: Checks<readonly Input[], Context> & { readonly clean: FieldClean<Value[], Context, Output> },
+  checks: ChecksWithoutClean<readonly Input[], Context> | undefined,
+  clean: FieldClean<Value[], Context, Output>,
 ): Node<readonly Input[], Context, Output>;
 export function list<Input, Context, Value>(
   item: Node<Input, Context, Value>,
@@ -387,7 +393,8 @@ export function list<Input, Context, Value>(
 ): Node<readonly Input[], Context, Value[]>;
 export function list<Input, Context, Value, Output>(
   item: Node<Input, Context, Value>,
-  checks: Checks<readonly Input[], Context> & { readonly clean?: FieldClean<Value[], Context, Output> } = {},
+  checks: Checks<readonly Input[], Context> = {},
+  clean?: FieldClean<Value[], Context, Output>,
 ): Node<readonly Input[], Context, Value[] | Output> {
   const { evaluate, entries } = compiled(item);
   if ('optional' in item || 'default' in item || 'required' in item) throw new DeclarationError();
@@ -395,7 +402,7 @@ export function list<Input, Context, Value, Output>(
     checks,
     (items, walk, path) => readItems(evaluate, items, walk, path),
     prefixEntries('*', entries),
-    checks.clean,
+    clean,
   );
 }
 
@@ -419,12 +426,12 @@ function readItems<Input, Context, Value>(
   return previous === walk.issues.length ? { value: values } : undefined;
 }
 
-function checkedNode<Input, Context, Value, Output>(
+function checkedNode<Input, Context, Value, Output, Path extends CatalogPath = never>(
   checks: Checks<Input, Context>,
   convert: Evaluate<Input, Context, Value>,
-  entries: readonly CatalogEntry[],
+  entries: readonly CatalogEntry<Path>[],
   cleaner: FieldClean<Value, Context, Output> | undefined,
-): Node<Input, Context, Value | Output> {
+): Node<Input, Context, Value | Output, readonly [] | Path> {
   if (!isRecord(checks)) throw new DeclarationError();
   const checksPlan = compileChecks<Input, Context>(checks);
   const clean = cleaner?.run;
@@ -459,7 +466,10 @@ function compiled<Input, Context, Output>(
   return plan;
 }
 
-function prefixEntries(prefix: string, entries: readonly CatalogEntry[]): CatalogEntry[] {
+function prefixEntries<Key extends string, Path extends CatalogPath>(
+  prefix: Key,
+  entries: readonly CatalogEntry<Path>[],
+): CatalogEntry<readonly [Key, ...Path]>[] {
   return entries.map(({ path, codes }) => ({ path: [prefix, ...path], codes }));
 }
 
@@ -602,24 +612,35 @@ function partialFields<Key extends string>(
   return selected;
 }
 
+function directKeys<Key extends string>(declared: readonly Key[], fields: object): Key[] {
+  const keys = declarationList(declared);
+  const ownKeys = Reflect.ownKeys(fields);
+  const distinct = new Set(keys);
+  if (distinct.size !== keys.length || ownKeys.length !== keys.length) throw new DeclarationError();
+  for (const key of keys) {
+    if (typeof key !== 'string' || key === '*' || key === '') throw new DeclarationError();
+    if (!Object.hasOwn(fields, key)) throw new DeclarationError();
+  }
+  return keys;
+}
+
 function failure(cause: unknown, signal: AbortSignal): FormOutcome<never, never> {
   if (signal.aborted && Object.is(cause, signal.reason)) return { kind: 'cancelled' };
   if (cause instanceof DeclarationError) return { kind: 'declaration-failed' };
   return new OperationalFailure(cause, signal);
 }
 
-/** Compile a reusable declaration. Form clean receives own successful fields only;
- * its issue paths are relative to this form, even within a child run.
+/** Compile a reusable declaration in the order of its exhaustive direct-key list.
+ * Form clean receives own successful fields only, and reports paths relative to this form.
  */
 export function defineForm<Input extends object, Context, Values extends object, Output>(
   definition: Definition<Input, Context, Values, Output>,
 ): Form<Input, Context, Output> {
   if (!isRecord(definition)) throw new DeclarationError();
   if (!isRecord(definition.fields) || !isRecord(definition.clean)) throw new DeclarationError();
-  const keys = Object.keys(definition.fields) as FieldKey<Input>[];
+  const keys = directKeys<FieldKey<Input>>(definition.keys, definition.fields);
   const partial = partialFields(keys, definition.partial);
   const fields = keys.map((key) => {
-    if (key === '*' || key === '') throw new DeclarationError();
     const field = { ...definition.fields[key] };
     return { key, field, entries: prefixEntries(key, fieldEntries(field)) };
   });
@@ -627,7 +648,8 @@ export function defineForm<Input extends object, Context, Values extends object,
   if (typeof clean !== 'function') throw new DeclarationError();
   const structural: CatalogEntry[] = [{ path: [], codes: [] }, ...fields.flatMap(({ entries }) => entries)];
   const permissions = formPermissions(definition.clean.issues, structural);
-  const entries = [...structural, ...permissions];
+  // Each compiled key stays paired with its typed field/child, and form-clean paths are checked against that shape.
+  const entries = [...structural, ...permissions] as CatalogEntry<ShapePath<Input, number | '*'>>[];
   const evaluate: Evaluate<Input, Context, Output> = (input, walk, path) => {
     walk.signal.throwIfAborted();
     if (!isRecord(input) || Array.isArray(input)) throw new DeclarationError();

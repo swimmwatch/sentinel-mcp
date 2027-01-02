@@ -1,16 +1,33 @@
 import { expect, expectTypeOf, it } from 'vitest';
 import { child, defineForm, field, list } from '#src/forms/form';
 
-it('does not match predeclared type-changing cleaners to no-clean declarations', () => {
+it('ignores width-hidden cleaners and only applies explicit positional cleaners', () => {
+  const hiddenReads: string[] = [];
   const toLength = {
     codes: [],
     run: (value: string) => ({ kind: 'accept' as const, value: value.length }),
   };
-  const scalarOptions = { filters: [(value: string) => value.trim()], clean: toLength };
-  const childOptions = { filters: [(value: { value: string }) => value], clean: toLength };
+  const count = { codes: [], run: (value: string[]) => ({ kind: 'accept' as const, value: value.length }) };
+  const scalarOptions = {
+    filters: [(value: string) => value.trim()],
+    get clean() {
+      hiddenReads.push('field');
+      return toLength;
+    },
+  };
+  const childOptions = {
+    filters: [(value: { value: string }) => value],
+    get clean() {
+      hiddenReads.push('child');
+      return toLength;
+    },
+  };
   const listOptions = {
     filters: [(value: readonly string[]) => value],
-    clean: { codes: [], run: (value: string[]) => ({ kind: 'accept' as const, value: value.length }) },
+    get clean() {
+      hiddenReads.push('list');
+      return count;
+    },
   };
   expectTypeOf(scalarOptions).not.toMatchTypeOf<Parameters<typeof field<string, undefined>>[0]>();
   expectTypeOf(childOptions).not.toMatchTypeOf<
@@ -19,33 +36,151 @@ it('does not match predeclared type-changing cleaners to no-clean declarations',
   expectTypeOf(listOptions).not.toMatchTypeOf<Parameters<typeof list<string, undefined, string>>[1]>();
 
   const nested = defineForm<{ value: string }, undefined, { value: string }, string>({
+    keys: ['value'],
     fields: { value: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() } },
     clean: { issues: [], run: ({ value }) => ({ kind: 'accept', value: value ?? '' }) },
   });
+  const scalarChecks: Pick<typeof scalarOptions, 'filters'> = scalarOptions;
+  const childChecks: Pick<typeof childOptions, 'filters'> = childOptions;
+  const listChecks: Pick<typeof listOptions, 'filters'> = listOptions;
+  const scalar = field<string, undefined>(scalarChecks);
+  const unchangedChild = child<{ value: string }, undefined, string>(nested, childChecks);
+  const unchangedList = list<string, undefined, string>(field<string, undefined>(), listChecks);
+  expectTypeOf(scalar).toEqualTypeOf<ReturnType<typeof field<string, undefined>>>();
+  expectTypeOf(unchangedChild).toEqualTypeOf<
+    ReturnType<typeof child<{ value: string }, undefined, string>>
+  >();
+  expectTypeOf(unchangedList).toEqualTypeOf<ReturnType<typeof list<string, undefined, string>>>();
+  interface Command {
+    scalar: string;
+    nested: { value: string };
+    list: string[];
+  }
+  interface Unchanged {
+    scalar: string;
+    nested: string;
+    list: string[];
+  }
+  const identity = defineForm<Command, undefined, Unchanged, Partial<Unchanged>>({
+    keys: ['scalar', 'nested', 'list'],
+    fields: {
+      scalar: { required: 'missing', nullCode: 'not-null', node: scalar },
+      nested: { required: 'missing', nullCode: 'not-null', node: unchangedChild },
+      list: { required: 'missing', nullCode: 'not-null', node: unchangedList },
+    },
+    clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
+  });
+  const command = { scalar: ' a ', nested: { value: 'bb' }, list: ['c'] };
+  const signal = new AbortController().signal;
+  expect(identity.run(command, undefined, signal)).toEqual({
+    kind: 'valid',
+    value: { scalar: 'a', nested: 'bb', list: ['c'] },
+  });
   const form = defineForm<
-    { scalar: string; nested: { value: string }; list: string[] },
+    Command,
     undefined,
     { scalar: number; nested: number; list: number },
     Partial<{ scalar: number; nested: number; list: number }>
   >({
+    keys: ['scalar', 'nested', 'list'],
     fields: {
-      scalar: { required: 'missing', nullCode: 'not-null', node: field(scalarOptions) },
-      nested: { required: 'missing', nullCode: 'not-null', node: child(nested, childOptions) },
+      scalar: { required: 'missing', nullCode: 'not-null', node: field(scalarChecks, toLength) },
+      nested: { required: 'missing', nullCode: 'not-null', node: child(nested, childChecks, toLength) },
       list: {
         required: 'missing',
         nullCode: 'not-null',
-        node: list(field<string, undefined>(), listOptions),
+        node: list(field<string, undefined>(), listChecks, count),
       },
     },
     clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
   });
-  expect(
-    form.run(
-      { scalar: ' a ', nested: { value: 'bb' }, list: ['c'] },
-      undefined,
-      new AbortController().signal,
-    ),
-  ).toEqual({ kind: 'valid', value: { scalar: 1, nested: 2, list: 1 } });
+  expect(form.run(command, undefined, signal)).toEqual({
+    kind: 'valid',
+    value: { scalar: 1, nested: 2, list: 1 },
+  });
+  expect(hiddenReads).toEqual([]);
+});
+
+it('rejects a width-narrowed fields declaration before an undeclared issue can escape', () => {
+  const text = { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() };
+  const wide = { known: text, hidden: text };
+  const fields: { readonly known: typeof text } = wide;
+  const keys: readonly ['known'] = ['known'];
+  const definition = {
+    keys,
+    fields,
+    clean: { issues: [], run: (): { kind: 'accept'; value: string } => ({ kind: 'accept', value: 'ok' }) },
+  };
+  expect(() => defineForm<{ known: string }, undefined, { known: string }, string>(definition)).toThrow(
+    'Invalid form declaration',
+  );
+  type DeclaredKeys = Parameters<
+    typeof defineForm<{ known: string }, undefined, { known: string }, string>
+  >[0]['keys'];
+  expectTypeOf<readonly ['hidden']>().not.toMatchTypeOf<DeclaredKeys>();
+  const known = { known: text };
+  expect(() =>
+    defineForm<{ known: string }, undefined, { known: string }, string>({
+      ...definition,
+      keys: [],
+      fields: known,
+    }),
+  ).toThrow('Invalid form declaration');
+  expect(() =>
+    defineForm<{ known: string }, undefined, { known: string }, string>({
+      ...definition,
+      keys: ['known', 'known'],
+      fields: known,
+    }),
+  ).toThrow('Invalid form declaration');
+});
+
+it('evaluates own fields in the copied declaration key order', () => {
+  interface Command {
+    first?: string;
+    second?: string;
+  }
+  const keys: (keyof Command)[] = ['second', 'first'];
+  const required = { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() };
+  const form = defineForm<Command, undefined, Command, string>({
+    keys,
+    fields: { first: required, second: required },
+    clean: { issues: [], run: () => ({ kind: 'accept', value: '' }) },
+  });
+  keys.reverse();
+  expect(form.run({}, undefined, new AbortController().signal)).toMatchObject({
+    kind: 'invalid',
+    issues: [
+      { code: 'missing', path: ['second'] },
+      { code: 'missing', path: ['first'] },
+    ],
+  });
+});
+
+it('keeps wider composed field paths out of narrower declarations', () => {
+  interface Narrow {
+    known: string;
+  }
+  interface Wide extends Narrow {
+    hidden?: string;
+  }
+  const node = field<string, undefined>();
+  const nested = defineForm<Wide, undefined, Wide, string>({
+    keys: ['known', 'hidden'],
+    fields: {
+      known: { required: 'missing', nullCode: 'not-null', node },
+      hidden: { required: 'missing', nullCode: 'not-null', node },
+    },
+    clean: { issues: [], run: ({ known }) => ({ kind: 'accept', value: known ?? '' }) },
+  });
+  const widerChild = child(nested);
+  const widerList = list(widerChild);
+  expectTypeOf(widerChild).not.toMatchTypeOf<ReturnType<typeof child<Narrow, undefined, string>>>();
+  expectTypeOf(widerList).not.toMatchTypeOf<ReturnType<typeof list<Narrow, undefined, string>>>();
+  expect(nested.run({ known: 'present' }, undefined, new AbortController().signal)).toMatchObject({
+    kind: 'invalid',
+    issues: [{ code: 'missing', path: ['hidden'] }],
+  });
 });
 
 it('preserves present zero, false, empty and null and supplies trusted defaults on each run', () => {
@@ -65,12 +200,14 @@ it('preserves present zero, false, empty and null and supplies trusted defaults 
   }
   const calls: string[] = [];
   const form = defineForm<Command, Context, Values, Partial<Values>>({
+    keys: ['text', 'zero', 'flag', 'cleared', 'fallback', 'untouched'],
     fields: {
       text: {
         required: 'missing',
         nullCode: 'not-null',
-        node: field<string, Context, number>({
-          clean: { codes: [], run: (text) => ({ kind: 'accept', value: text.length }) },
+        node: field<string, Context, number>(undefined, {
+          codes: [],
+          run: (text) => ({ kind: 'accept', value: text.length }),
         }),
       },
       zero: { required: 'missing', nullCode: 'not-null', node: field<number, Context>() },
@@ -144,17 +281,16 @@ it('keeps named and child partial policies independent and runs typed conversion
     number
   >({
     partial: true,
+    keys: ['amount', 'caption'],
     fields: {
       amount: {
         required: 'missing',
         nullCode: 'not-null',
-        node: field<string, undefined, number>({
-          clean: {
-            codes: [],
-            run: (value) => {
-              calls.push('child field clean');
-              return { kind: 'accept', value: Number(value) };
-            },
+        node: field<string, undefined, number>(undefined, {
+          codes: [],
+          run: (value) => {
+            calls.push('child field clean');
+            return { kind: 'accept', value: Number(value) };
           },
         }),
       },
@@ -168,23 +304,26 @@ it('keeps named and child partial policies independent and runs typed conversion
       },
     },
   });
-  const entries = list(child(entry), {
-    filters: [
-      (value) => {
-        calls.push('list filter');
-        return value;
-      },
-    ],
-    validators: [
-      {
-        codes: [],
-        run: (value) => {
-          calls.push('list validator');
-          return { kind: 'accept', value: value.slice(0, 1) };
+  const entries = list(
+    child(entry),
+    {
+      filters: [
+        (value) => {
+          calls.push('list filter');
+          return value;
         },
-      },
-    ],
-    clean: {
+      ],
+      validators: [
+        {
+          codes: [],
+          run: (value) => {
+            calls.push('list validator');
+            return { kind: 'accept', value: value.slice(0, 1) };
+          },
+        },
+      ],
+    },
+    {
       codes: [],
       run: (items) => {
         expectTypeOf(items).toEqualTypeOf<number[]>();
@@ -192,9 +331,10 @@ it('keeps named and child partial policies independent and runs typed conversion
         return { kind: 'accept', value: items[0] ?? 0 };
       },
     },
-  });
+  );
   const form = defineForm<Command, undefined, Values, Partial<Values>>({
     partial: ['skipped'],
+    keys: ['entries', 'required', 'skipped', 'fallback'],
     fields: {
       entries: { optional: true, nullCode: 'not-null', node: entries },
       required: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() },
@@ -251,6 +391,7 @@ it.each([
   (mode, codes, expectedVisits, indices) => {
     const visits: string[] = [];
     const entry = defineForm<{ text: string }, undefined, { text: string }, string>({
+      keys: ['text'],
       fields: {
         text: {
           required: 'missing',
@@ -284,17 +425,16 @@ it.each([
       { entries: string[]; fallback: number },
       object
     >({
+      keys: ['entries', 'fallback'],
       fields: {
         entries: {
           required: 'missing',
           nullCode: 'not-null',
-          node: list(child(entry), {
-            clean: {
-              codes: [],
-              run: (value) => {
-                visits.push('list clean');
-                return { kind: 'accept', value };
-              },
+          node: list(child(entry), undefined, {
+            codes: [],
+            run: (value) => {
+              visits.push('list clean');
+              return { kind: 'accept', value };
             },
           }),
         },
@@ -360,32 +500,36 @@ it.each([
       },
     ],
   });
-  const node = list(item, {
-    validators: [
-      {
-        codes: ['container'],
-        run: () => {
-          if (stop === 'silent') return { kind: 'stop' };
-          return { kind: stop === 'issue' ? 'stop' : 'reject', issues: [{ code: 'container' }] };
+  const node = list(
+    item,
+    {
+      validators: [
+        {
+          codes: ['container'],
+          run: () => {
+            if (stop === 'silent') return { kind: 'stop' };
+            return { kind: stop === 'issue' ? 'stop' : 'reject', issues: [{ code: 'container' }] };
+          },
         },
-      },
-      {
-        codes: [],
-        run: (value) => {
-          visits.push('later');
-          return { kind: 'accept', value };
+        {
+          codes: [],
+          run: (value) => {
+            visits.push('later');
+            return { kind: 'accept', value };
+          },
         },
-      },
-    ],
-    clean: {
+      ],
+    },
+    {
       codes: [],
       run: (value) => {
         visits.push('clean');
         return { kind: 'accept', value: value.length };
       },
     },
-  });
+  );
   const form = defineForm<{ items: number[] }, undefined, { items: number }, number>({
+    keys: ['items'],
     fields: { items: { required: 'missing', nullCode: 'not-null', node } },
     clean: { issues: [], run: ({ items }) => ({ kind: 'accept', value: items ?? 0 }) },
   });
@@ -396,15 +540,14 @@ it.each([
 
 it('keeps only the first field-clean issue without truncating cross-clean aggregates in first-per-field mode', () => {
   const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+    keys: ['text'],
     fields: {
       text: {
         required: 'missing',
         nullCode: 'not-null',
-        node: field<string, undefined, string>({
-          clean: {
-            codes: ['field-a', 'field-b'],
-            run: () => ({ kind: 'reject', issues: [{ code: 'field-a' }, { code: 'field-b' }] }),
-          },
+        node: field<string, undefined, string>(undefined, {
+          codes: ['field-a', 'field-b'],
+          run: () => ({ kind: 'reject', issues: [{ code: 'field-a' }, { code: 'field-b' }] }),
         }),
       },
     },
@@ -434,6 +577,7 @@ it.each([
   const failure = new Error('synthetic failure');
   const visits: string[] = [];
   const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+    keys: ['text'],
     fields: {
       text: {
         required: 'missing',
@@ -490,6 +634,7 @@ it.each([
     },
   };
   const form = defineForm<{ text?: string }, undefined, { text: string }, string>({
+    keys: ['text'],
     fields: { text: { optional: true, nullCode: 'not-null', node: field<string, undefined>(), ...damaged } },
     clean: { issues: [], run: ({ text }) => ({ kind: 'accept', value: text ?? '' }) },
   });
@@ -511,6 +656,7 @@ it('does not execute thenable methods or getters and preserves synchronous named
   };
   const syncData = { then: 'label' };
   const form = defineForm<{ value?: object }, typeof method, { value: object }, object>({
+    keys: ['value'],
     fields: {
       value: {
         optional: true,
@@ -526,6 +672,7 @@ it('does not execute thenable methods or getters and preserves synchronous named
 
   const bad = (value: object) =>
     defineForm<{ value?: object }, undefined, { value: object }, object>({
+      keys: ['value'],
       fields: {
         value: {
           optional: true,
@@ -545,6 +692,7 @@ it('keeps catalog wildcards static, groups canonical issues and detaches both vi
   const explicit = { code: 'item', path: ['items', 0] };
   const sourceCodes = ['item', 'item'];
   const form = defineForm<{ items: string[] }, undefined, { items: string[] }, object>({
+    keys: ['items'],
     fields: {
       items: {
         required: 'missing',
@@ -589,6 +737,7 @@ it.each(['undeclared', 'foreign', 'wildcard', 'empty', 'extra'] as const)(
   'refuses %s callback issues as declaration failures',
   (kind) => {
     const form = defineForm<{ text: string }, undefined, { text: string }, string>({
+      keys: ['text'],
       fields: {
         text: {
           required: 'missing',
@@ -630,6 +779,7 @@ it('does not retain mutable nested input or output from another run', () => {
     { nested: { count: number } },
     { nested?: { count: number } }
   >({
+    keys: ['nested'],
     fields: {
       nested: { required: 'missing', nullCode: 'not-null', node: field<{ count: number }, undefined>() },
     },
@@ -653,6 +803,7 @@ it('preserves usable Dates from a trusted default and normalization without reta
     { provided: Date; fallback: Date },
     Date[]
   >({
+    keys: ['provided', 'fallback'],
     fields: {
       provided: {
         required: 'missing',
@@ -689,6 +840,7 @@ it('preserves usable Dates from a trusted default and normalization without reta
 
 it('treats inherited and null optional fields differently without running the default for null', () => {
   const form = defineForm<{ text?: string | null }, undefined, { text: string | null }, string>({
+    keys: ['text'],
     fields: {
       text: {
         optional: true,
@@ -718,6 +870,7 @@ it('gives form clean only own values even for names inherited by ordinary object
     constructor?: string;
   }
   const form = defineForm<Command, undefined, Command, string[]>({
+    keys: ['toString', 'constructor'],
     fields: {
       toString: { optional: true, nullCode: 'not-null', node: field<string, undefined>() },
       constructor: { optional: true, nullCode: 'not-null', node: field<string, undefined>() },
@@ -742,6 +895,7 @@ it('refuses impossible declarations before invoking the form', () => {
   const node = field<string, undefined>();
   const define = (extra: object) =>
     defineForm<{ text?: string }, undefined, { text: string }, object>({
+      keys: ['text'],
       fields: { text: { required: 'missing', nullCode: 'not-null', node } },
       clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
       ...extra,
@@ -770,6 +924,7 @@ it('refuses impossible declarations before invoking the form', () => {
 it.each([null, undefined])('refuses %s as the default result for a non-nullable field', (invalid) => {
   const extra: object = { default: () => invalid };
   const form = defineForm<{ text?: string }, undefined, { text: string }, object>({
+    keys: ['text'],
     fields: { text: { optional: true, nullCode: 'not-null', node: field<string, undefined>(), ...extra } },
     clean: { issues: [], run: (value) => ({ kind: 'accept', value }) },
   });
@@ -785,6 +940,7 @@ it('requires separate cross-clean permissions and truncates its first-overall ag
   >();
   const make = (emitAtRoot: boolean) =>
     defineForm<{ text: string }, undefined, { text: string }, string>({
+      keys: ['text'],
       fields: { text: { required: 'missing', nullCode: 'not-null', node: field<string, undefined>() } },
       clean: {
         issues: [
@@ -816,17 +972,20 @@ it('requires separate cross-clean permissions and truncates its first-overall ag
 });
 
 it('keeps nested list indices and output types through both conversions', () => {
-  const number = field<string, undefined, number>({
-    validators: [
-      {
-        codes: ['bad'],
-        run: (value) =>
-          value === '' ? { kind: 'reject', issues: [{ code: 'bad' }] } : { kind: 'accept', value },
-      },
-    ],
-    clean: { codes: [], run: (value) => ({ kind: 'accept', value: Number(value) }) },
-  });
+  const number = field<string, undefined, number>(
+    {
+      validators: [
+        {
+          codes: ['bad'],
+          run: (value) =>
+            value === '' ? { kind: 'reject', issues: [{ code: 'bad' }] } : { kind: 'accept', value },
+        },
+      ],
+    },
+    { codes: [], run: (value) => ({ kind: 'accept', value: Number(value) }) },
+  );
   const form = defineForm<{ rows: string[][] }, undefined, { rows: number[][] }, number[][]>({
+    keys: ['rows'],
     fields: { rows: { required: 'missing', nullCode: 'not-null', node: list(list(number)) } },
     clean: { issues: [], run: ({ rows }) => ({ kind: 'accept', value: rows ?? [] }) },
   });
