@@ -46,3 +46,7 @@ Focused local checks passed: 22 offline installed-package cases, 90 HTTP MCP, Ev
 | Preserve the exact public HTTP descriptor while validation of persisted Events enforces the fixed summary. | The [descriptor schema](../../../src/events/test-event.ts#L3-L9) still declares `summary` as a string. No tool input, authorization or response mapping changed. | The [offline installed HTTP discovery case](../../../tests/e2e/package.test.ts#L273-L335) checks the exact descriptor and passed. |
 
 The focused HTTP refusal and installed descriptor checks each passed one selected case. Sanitized receipts are in `.local/qa/snt-14/ticket-04-correction/`. The focused result uses only the existing synthetic local MCP and identity fixtures.
+
+## G3 gate and review
+
+Final checked head `17af8e96b5f41012c20caab2aab2aefabd475392` on included main `9ae5d66ee813fae3b6d1fd0ab67240f9c19f9644`: offline `npm run check` exited 0 in 54.271 seconds with 601 unit/integration and 29 distribution cases; Git checks exited 0. Both original reviewers closed their G3 findings. See the [Task receipt](../task.md#g3-expose-the-owner-tool-and-verify-local-queue-readback). This is installed synthetic recording evidence only; no destination or delivery was verified.
