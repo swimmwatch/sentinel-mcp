@@ -33,7 +33,7 @@ Ask through the Harness `ask_user_question` tool, even when a skill describes it
 - Use Node.js 24 LTS, npm and strict TypeScript (ES modules, `NodeNext`). Write project artifacts in English. Cards and pull requests are in Russian.
 - Install the locked tools with `npm ci --ignore-scripts`. Run `npm run check` before handoff. After dependency or workflow changes, also run `npm run security` and `npm run lint:workflows`. See [Development and CI](docs/engineering/development.md).
 - Follow the [TypeScript rules](docs/engineering/typescript.md). Do not weaken a type, lint, test or security check to make a change pass.
-- Keep `src/` independent of tests, scripts and development dependencies. Read [import contracts](docs/engineering/imports.md) before adding a module, a dependency or an exception.
+- Place runtime code with the feature that owns it. Keep mode wiring in bootstrap, protocol code in its adapter, and Forms declarations with the application service that owns the operation. Keep `src/` independent of tests, scripts and development dependencies. Read the [placement map and import contracts](docs/engineering/imports.md) before adding a module, a dependency or an exception.
 - Keep pure cases in `tests/unit/`, cross-component checks in `tests/integration/` and distribution checks in `tests/e2e/`. Tests must not depend on network services, real credentials or elapsed wall-clock time. See the [test guide](tests/README.md).
 - Update the affected guides, regression tests and [test traceability](docs/engineering/test-traceability.md) with behavior changes.
 - Read [MCP server rules](docs/engineering/mcp-server.md) and [diagnostic logging](docs/engineering/logging.md) before specifying or changing a transport, a process or a diagnostic event.
