@@ -115,6 +115,26 @@ function openExclusive(selection: string): DatabaseSync {
 
 type Synchronous<T> = T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 
+function createWriteScope(database: DatabaseSync) {
+  let active = true;
+  const connection = () => {
+    if (!active) throw new StorageError('storage_write_failed');
+    return database;
+  };
+  return {
+    // Neither the connection nor a prepared statement is usable beyond this callback.
+    access: {
+      all: (sql: string) => connection().prepare(sql).all(),
+      exec: (sql: string) => connection().exec(sql),
+    },
+    end: () => {
+      active = false;
+    },
+  };
+}
+
+type WriteAccess = ReturnType<typeof createWriteScope>['access'];
+
 function requireSynchronousResult(result: unknown): void {
   const isObject = typeof result === 'object' && result !== null;
   const canHaveThen = isObject || typeof result === 'function';
@@ -124,6 +144,17 @@ function requireSynchronousResult(result: unknown): void {
   throw new TypeError('Storage writes must complete synchronously');
 }
 
+function runMutation<T>(database: DatabaseSync, mutate: (access: WriteAccess) => Synchronous<T>): T {
+  const scope = createWriteScope(database);
+  try {
+    const result = mutate(scope.access);
+    requireSynchronousResult(result);
+    return result;
+  } finally {
+    scope.end();
+  }
+}
+
 /** Open the sole connection. SQL mutations run synchronously and succeed only after commit. */
 export function openSubscriptionDatabase(selection: string) {
   const database = openExclusive(selection);
@@ -131,13 +162,12 @@ export function openSubscriptionDatabase(selection: string) {
   let closed = false;
   return {
     isReady: () => ready,
-    write<T>(mutate: (connection: DatabaseSync) => Synchronous<T>): T {
+    write<T>(mutate: (access: WriteAccess) => Synchronous<T>): T {
       if (!ready) throw new StorageError('storage_write_failed');
       try {
         if (isAsyncFunction(mutate)) throw new TypeError('Storage writes must complete synchronously');
         database.exec('BEGIN IMMEDIATE');
-        const result = mutate(database);
-        requireSynchronousResult(result);
+        const result = runMutation(database, mutate);
         database.exec('COMMIT');
         return result;
       } catch (error) {

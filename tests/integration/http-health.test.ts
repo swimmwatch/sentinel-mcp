@@ -310,14 +310,16 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
   const store = openSubscriptionDatabase(path);
   try {
     const modes = store.write((database) => [
-      database.prepare('PRAGMA locking_mode').get()?.locking_mode,
-      database.prepare('PRAGMA journal_mode').get()?.journal_mode,
-      database.prepare('PRAGMA synchronous').get()?.synchronous,
+      database.all('PRAGMA locking_mode')[0]?.locking_mode,
+      database.all('PRAGMA journal_mode')[0]?.journal_mode,
+      database.all('PRAGMA synchronous')[0]?.synchronous,
     ]);
     expect(modes).toEqual(['exclusive', 'wal', 2]);
     store.write((database) => {
       database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1)');
     });
+    const ended = store.write((access) => access);
+    expect(() => ended.exec('INSERT INTO fixture VALUES (2)')).toThrow('storage_write_failed');
     expect(() =>
       store.write((database) => {
         database.exec('INSERT INTO fixture VALUES (2); INSERT INTO fixture VALUES (1)');
@@ -331,7 +333,7 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
   }
   const reopened = openSubscriptionDatabase(path);
   try {
-    const rows = reopened.write((database) => database.prepare('SELECT id FROM fixture').all());
+    const rows = reopened.write((database) => database.all('SELECT id FROM fixture'));
     expect(rows).toEqual([{ id: 1 }]);
   } finally {
     reopened.close();
@@ -355,24 +357,27 @@ test('the store refuses a declared asynchronous write before invoking it', () =>
   }
 });
 
-test('the store rolls back a write that unexpectedly returns a Promise', () => {
+test('the store rolls back a write returning a Promise and denies its deferred SQL', async () => {
   const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
   const store = openSubscriptionDatabase(path);
   try {
     store.write((database) => database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY)'));
+    let deferred: Promise<void> | undefined;
     const mutate = (database: Parameters<Parameters<typeof store.write>[0]>[0]) => {
       database.exec('INSERT INTO fixture VALUES (1)');
-      return Promise.resolve();
+      deferred = Promise.resolve().then(() => database.exec('INSERT INTO fixture VALUES (2)'));
+      return deferred;
     };
     expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
     expect(store.isReady()).toBe(false);
+    await expect(deferred).rejects.toThrow('storage_write_failed');
   } finally {
     store.close();
   }
 
   const reopened = openSubscriptionDatabase(path);
   try {
-    expect(reopened.write((database) => database.prepare('SELECT id FROM fixture').all())).toEqual([]);
+    expect(reopened.write((database) => database.all('SELECT id FROM fixture'))).toEqual([]);
   } finally {
     reopened.close();
   }
