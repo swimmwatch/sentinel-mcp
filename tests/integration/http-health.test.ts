@@ -1,15 +1,12 @@
-import { once } from 'node:events';
 import { request } from 'node:http';
-import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import process from 'node:process';
-import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test } from 'vitest';
-import { runCommand } from '@/command/run-command.js';
 import { readHttpConfiguration } from '@/configuration/read.js';
 import { serveHttp } from '@/mcp/http/run-http.js';
 import { openSubscriptionDatabase } from '@/storage/subscription-database.js';
+import { configuration, probeFreePorts, reservePort, start } from '@tests/helpers/http-command.js';
 import { exchange } from '@tests/helpers/http-provider.js';
 import { temporaryWorkspace } from '@tests/helpers/workspace.js';
 import manifest from '../../package.json' with { type: 'json' };
@@ -17,38 +14,7 @@ import manifest from '../../package.json' with { type: 'json' };
 const loopback = '127.0.0.1';
 const requestTimeoutMs = 3000;
 
-interface Ports {
-  readonly mcp: number;
-  readonly health: number;
-}
-
-function close(server: Server): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.close((error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
-async function reservePort(port = 0) {
-  const server = createServer();
-  await once(server.listen(port, loopback), 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
-  return { port: address.port, release: () => close(server) };
-}
-
-async function probeFreePorts(ports?: Ports): Promise<Ports> {
-  const mcp = await reservePort(ports?.mcp);
-  try {
-    const health = await reservePort(ports?.health);
-    await health.release();
-    return { mcp: mcp.port, health: health.port };
-  } finally {
-    await mcp.release();
-  }
-}
+type Ports = Awaited<ReturnType<typeof probeFreePorts>>;
 
 function verifyBoundLoopback(ports: Ports): void {
   interface Handle {
@@ -79,56 +45,6 @@ function verifyBoundLoopback(ports: Ports): void {
     report.excludeEnv = excludeEnv;
     report.excludeNetwork = excludeNetwork;
   }
-}
-
-function configuration(ports: Ports): NodeJS.ProcessEnv {
-  return {
-    SENTINEL_MCP_HTTP_PORT: String(ports.mcp),
-    SENTINEL_MCP_HEALTH_PORT: String(ports.health),
-    SENTINEL_MCP_HTTP_ALLOWED_HOSTS: `localhost:${String(ports.mcp)}`,
-    SENTINEL_MCP_HTTP_ALLOWED_ORIGINS: 'https://app.example.test',
-    SENTINEL_MCP_HTTP_RESOURCE: 'https://sentinel.example.test/mcp',
-    SENTINEL_MCP_HTTP_ISSUER: 'https://issuer.example.test/',
-    SENTINEL_MCP_HTTP_JWKS_URL: 'https://issuer.example.test/jwks',
-    SENTINEL_MCP_HTTP_SCOPE: 'sentinel:read',
-    SENTINEL_MCP_HTTP_OWNER_SUBJECT: 'synthetic-owner',
-    SENTINEL_MCP_DATABASE_PATH: join(temporaryWorkspace(), 'synthetic-state.sqlite'),
-  };
-}
-
-function start(args: readonly string[], env: NodeJS.ProcessEnv) {
-  const stdin = new PassThrough();
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
-  const stop = new AbortController();
-  const output = Promise.all([text(stdout), text(stderr)]);
-  const started = Promise.withResolvers<void>();
-  stderr.setEncoding('utf8').on('data', (chunk: string) => {
-    if (chunk.includes('"event":"server.started"')) started.resolve();
-  });
-  const result = runCommand({
-    args,
-    env,
-    signal: stop.signal,
-    stdin: stdin as unknown as NodeJS.ReadStream,
-    stdout,
-    stderr,
-  }).then(async (code) => {
-    stdout.end();
-    stderr.end();
-    const [protocol, diagnostics] = await output;
-    return { code, protocol, diagnostics };
-  });
-  onTestFinished(async () => {
-    stop.abort();
-    stdin.end();
-    await result;
-  });
-  const running = async () => {
-    const code = await Promise.race([started.promise, result.then(({ code }) => code)]);
-    if (typeof code === 'number') throw new Error(`HTTP mode exited before startup: ${String(code)}`);
-  };
-  return { stdin, stop, result, running };
 }
 
 function send(
@@ -362,13 +278,17 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
     ]);
     expect(modes).toEqual(['exclusive', 'wal', 2]);
     store.write((database) => {
-      database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1)');
+      database.exec('UPDATE subscription_state SET last_generation = 1');
     });
     const ended = store.write((access) => access);
-    expect(() => ended.exec('INSERT INTO fixture VALUES (2)')).toThrow('storage_write_failed');
+    expect(() => ended.exec('UPDATE subscription_state SET last_generation = 2')).toThrow(
+      'storage_write_failed',
+    );
     expect(() =>
       store.write((database) => {
-        database.exec('INSERT INTO fixture VALUES (2); INSERT INTO fixture VALUES (1)');
+        database.exec(
+          'UPDATE subscription_state SET last_generation = 2; INSERT INTO subscription_state VALUES (1, 0, NULL)',
+        );
       }),
     ).toThrow('storage_write_failed');
     expect(store.isReady()).toBe(false);
@@ -379,8 +299,8 @@ test('the exclusive store uses WAL/FULL and does not acknowledge a failed write'
   }
   const reopened = openSubscriptionDatabase(path);
   try {
-    const rows = reopened.write((database) => database.all('SELECT id FROM fixture'));
-    expect(rows).toEqual([{ id: 1 }]);
+    const rows = reopened.write((database) => database.all('SELECT last_generation FROM subscription_state'));
+    expect(rows).toEqual([{ last_generation: 1 }]);
   } finally {
     reopened.close();
   }
@@ -390,10 +310,9 @@ test.each(['COMMIT', 'SAVEPOINT fixture'])('the database owns transaction contro
   const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
   const store = openSubscriptionDatabase(path);
   try {
-    store.write((access) => access.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY)'));
     expect(() =>
       store.write((access) => {
-        access.exec('INSERT INTO fixture VALUES (1)');
+        access.exec('UPDATE subscription_state SET last_generation = 1');
         access.exec(control);
       }),
     ).toThrow('storage_write_failed');
@@ -404,7 +323,9 @@ test.each(['COMMIT', 'SAVEPOINT fixture'])('the database owns transaction contro
 
   const reopened = openSubscriptionDatabase(path);
   try {
-    expect(reopened.write((access) => access.all('SELECT id FROM fixture'))).toEqual([]);
+    expect(reopened.write((access) => access.all('SELECT last_generation FROM subscription_state'))).toEqual([
+      { last_generation: 0 },
+    ]);
   } finally {
     reopened.close();
   }
@@ -415,15 +336,19 @@ test('the store refuses further SQL after SQLite rolls back the transaction', ()
   const store = openSubscriptionDatabase(path);
   try {
     store.write((access) => {
-      access.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1)');
+      access.exec('UPDATE subscription_state SET last_generation = 1');
     });
     expect(() =>
       store.write((access) => {
-        access.exec('INSERT INTO fixture VALUES (2)');
-        expect(() => access.exec('INSERT OR ROLLBACK INTO fixture VALUES (1)')).toThrow();
-        expect(() => access.exec('INSERT INTO fixture VALUES (3)')).toThrow('storage_write_failed');
+        access.exec('UPDATE subscription_state SET last_generation = 2');
+        expect(() => access.exec('INSERT OR ROLLBACK INTO subscription_state VALUES (1, 0, NULL)')).toThrow(
+          'UNIQUE constraint failed',
+        );
+        expect(() => access.exec('UPDATE subscription_state SET last_generation = 3')).toThrow(
+          'storage_write_failed',
+        );
       }),
-    ).toThrow('storage_write_failed');
+    ).toThrow(expect.objectContaining({ code: 'storage_write_failed', outcome: 'not_committed' }));
     expect(store.isReady()).toBe(false);
   } finally {
     store.close();
@@ -431,7 +356,9 @@ test('the store refuses further SQL after SQLite rolls back the transaction', ()
 
   const reopened = openSubscriptionDatabase(path);
   try {
-    expect(reopened.write((access) => access.all('SELECT id FROM fixture'))).toEqual([{ id: 1 }]);
+    expect(reopened.write((access) => access.all('SELECT last_generation FROM subscription_state'))).toEqual([
+      { last_generation: 1 },
+    ]);
   } finally {
     reopened.close();
   }
@@ -458,11 +385,12 @@ test('the store rolls back a write returning a Promise and denies its deferred S
   const path = join(temporaryWorkspace(), 'synthetic-state.sqlite');
   const store = openSubscriptionDatabase(path);
   try {
-    store.write((database) => database.exec('CREATE TABLE fixture (id INTEGER PRIMARY KEY)'));
     let deferred: Promise<void> | undefined;
     const mutate = (database: Parameters<Parameters<typeof store.write>[0]>[0]) => {
-      database.exec('INSERT INTO fixture VALUES (1)');
-      deferred = Promise.resolve().then(() => database.exec('INSERT INTO fixture VALUES (2)'));
+      database.exec('UPDATE subscription_state SET last_generation = 1');
+      deferred = Promise.resolve().then(() =>
+        database.exec('UPDATE subscription_state SET last_generation = 2'),
+      );
       return deferred;
     };
     expect(() => store.write<unknown>(mutate)).toThrow('storage_write_failed');
@@ -474,7 +402,9 @@ test('the store rolls back a write returning a Promise and denies its deferred S
 
   const reopened = openSubscriptionDatabase(path);
   try {
-    expect(reopened.write((database) => database.all('SELECT id FROM fixture'))).toEqual([]);
+    expect(
+      reopened.write((database) => database.all('SELECT last_generation FROM subscription_state')),
+    ).toEqual([{ last_generation: 0 }]);
   } finally {
     reopened.close();
   }

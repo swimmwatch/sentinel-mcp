@@ -22,4 +22,5 @@
 !src/metadata.ts
 !src/storage/failure.ts
 !src/storage/subscription-database.ts
+!src/storage/subscription-migrations.ts
 **/.env*
