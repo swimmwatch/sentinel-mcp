@@ -17,17 +17,18 @@ Every code rule of [AGENTS.md](../../../AGENTS.md) and the guides in [docs/engin
 | 4 | Execution, delivery and transport stay apart; the isolation boundary has one place | A process, callback address or HTTP detail in the code that decides |
 | 5 | Use the [directed import contract](../../engineering/imports.md#static-policy-and-witnesses), even for type imports and re-exports. An exception is one named file with allowed and rejected samples | A same-directory or same-rank bypass, a reverse edge, an inline `eslint-disable` or a wider pattern |
 | | **B. Reuse** | |
-| 6 | The SDK, Node.js and installed packages come before own code | An own parser, retry loop or protocol message that the SDK has |
-| 7 | A shared invariant has one owner. Equal values for independent policies do not make a shared invariant | Duplicated identity or readiness decisions; merging independent timeouts only because their numbers match; deriving a test oracle from the value under test |
-| 8 | A new dependency replaces more than it brings | A package for a few lines |
+| 6 | Reuse the first sufficient existing mechanism before writing a replacement | A custom parser, retry loop or protocol message when the SDK already covers the need |
+| 7 | A shared invariant or resource has one owner for its intended lifetime. Equal settings do not join independent lifetimes or policies | Duplicated readiness decisions, constructing the same owned client for every operation, or caching independent clients together |
+| 8 | A [dependency decision](../../engineering/development.md#dependencies) names the real use, alternatives, maintenance, adoption, version fit, license, transitive cost and required approval | Adding a package without a current consumer, or counting a version number as evidence of maintenance |
 | 9 | An abstraction has a use today | An option, wrapper or interface for later |
 | 10 | Nothing dead stays | An export, script or test helper without a caller |
 | | **C. Objects, functions and names** | |
 | 11 | A name uses the words of `GLOSSARY.md`; one word per concept | Alert, message or notification for an Event |
 | 12 | Calculation stands apart from state and effects | A pure rule that can only be tested through a process or stream |
-| 13 | An intermediate result has a name when it is reused or its purpose is not obvious | A name that says nothing; three stages in one expression |
+| 13 | [Name meaningful stages](../../engineering/typescript.md#expressions-and-conditions), including builder results passed onward. Leave clear one-stage expressions inline and preserve guards and deferred callbacks | A name that adds no meaning, three nested stages wrapped onto separate lines, or an extracted call that runs before its guard or callback |
 | 14 | A comment gives a hidden constraint or a workaround; a deliberate limit is marked `shortcut:` | A comment that repeats the code or tells its history |
 | 15 | Types say what is allowed; narrow `unknown` at the boundary. For applicable operations, a strict DTO goes to the service; only its [cleaned Forms output](../../engineering/imports.md#application-operations-and-forms) may reach the typed write | `any`, a cast or non-null assertion that hides a case; coercing malformed input, ignoring unknown fields, or writing the decoded DTO |
+| 15a | [Use clear positional arguments or named typed options](../../engineering/typescript.md#calls-formatting-and-complexity); let Prettier wrap them and follow the configured lint limits | Several ambiguous positional flags, a wrapper added just to change layout, or a comment offered in place of passing a complexity check |
 | | **D. Data and security** | |
 | 16 | Every process, timer, connection and file is acquired through `withResources` | A handle that a failed start, a stop or a disconnect leaves open |
 | 17 | + A stop is subscribed before anything starts | A signal lost during the start |
@@ -44,18 +45,18 @@ Every code rule of [AGENTS.md](../../../AGENTS.md) and the guides in [docs/engin
 | 27 | + What the server announces works for that protocol revision | A capability that the client then cannot use |
 | 28 | Exit codes, setting names, tools, event types and payloads change only by a decision | A renamed field in a cleanup |
 | | **F. Tests** | |
-| 29 | Tests assert behaviour at the interface, each rule on one level. A typed fake can show ownership, ordering and safe outcomes; real storage owners must test native transactions, recovery and readiness separately | A test of a constant or SDK internals, or treating the synthetic Forms scope as evidence of a SQLite commit or delivery |
+| 29 | [Test behaviour at the owner](../../../tests/README.md#writing-tests), reuse deterministic fixtures, and keep the oracle independent. A typed fake shows service decisions, not native transactions, recovery or readiness | A test of source shape outside configured policy, an expected value derived from production code, or treating the synthetic Forms scope as evidence of a SQLite commit or delivery |
 | 30 | + A test of a guard has accepted and rejected samples and fails without the guard. In the directed lint fixtures, each intended negative rule ID disappears when only that rule is disabled in memory | A fixture fails for the wrong rule, a rule never matches (`#scripts/*` before the policy test), or production lint is weakened to pass a fixture |
-| 31 | An expected failure names its cause and shows that nothing was left behind | A bare `toThrow()` |
+| 31 | Assert what distinguishes the intended failure and verify the relevant effect or state after rejection | A bare `toThrow()` that could also pass on unrelated setup failure |
 | 32 | No test needs the network, real credentials or the clock of the computer | A sleep that waits for a result |
 | 33 | + A test that starts a process has a limit and ends it on failure | A process that outlives the test |
 | | **G. Documents and rules** | |
-| 34 | Guides, traceability and the table of log events describe the code of today. Mark planned checks with their actual owner and scope | A missing log event, a row whose test no longer shows it, or a historical or synthetic observation presented as current production evidence |
+| 34 | Guides, traceability and the table of log events describe the code of today. Mark planned checks with their owner and scope and record [actual results separately](../../engineering/development.md#verification-and-diagnostics) | A missing log event, a row whose test no longer shows it, or a startup message or synthetic observation presented as current production evidence |
 | 35 | A decision that was hard to undo has a record in `docs/adr/` that still holds | Code that contradicts it without a new record |
 | 36 | Findings are fixed, not silenced; a rule that forces worse code is changed | A new ignore, a lower threshold |
 
 Protocol messages, tool and event contracts, exit codes and log event names are behaviour: a refactoring keeps them and reports a contradiction instead of settling it.
 
-For storage changes, a state-dependent read, write and constraint check must share the authoritative transaction. Prove the private copy and ownership, fence affected admission on failure and recover before retrying an unknown write. For delivery changes, require confirmed commit and release before any wakeup or send. See the [deferred owners and evidence](../../engineering/test-traceability.md#future-storage-and-delivery-evidence). Mark these checks N/A for a change that has no such operation, rather than claiming evidence from a different seam.
+For storage changes, inject the typed repository, bind cleaned write values, and keep a state-dependent read, write and constraint check in the authoritative transaction. Use numbered additive migrations. For real list operations, apply typed sorting, filtering and access scope before pagination. Prove the private copy and ownership, fence affected admission on failure and recover before retrying an unknown write. For delivery changes, require confirmed commit and release before any wakeup or send. See the [deferred owners and evidence](../../engineering/test-traceability.md#future-storage-and-delivery-evidence). Mark these checks N/A for a change that has no such operation, rather than claiming evidence from a different seam.
 
 Keep the source checklist's **B43** (course-material tooling: N/A, no Sentinel analogue) separate from **G43** (milestone-wide test inventory and pruning: SNT-18). The changed-area review does not discharge that wider audit. Keep independent witnesses when removing actual duplication. See the [row accounting](../../engineering/test-traceability.md#snt-65-source-accounting).
