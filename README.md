@@ -1,6 +1,6 @@
 # Sentinel MCP
 
-Sentinel MCP is intended to run deterministic watcher scripts in isolation and deliver validated events to Dot. Today it is an early foundation: the `sentinel-mcp` command serves MCP over stdio and stops cleanly, but offers no tools. [MCP Events](docs/engineering/events.md) is wired into the server without event types. There is no script executor, delivery to Dot or security sandbox yet.
+Sentinel MCP is intended to run deterministic watcher scripts in isolation and deliver validated events to Dot. The `sentinel-mcp` command serves MCP over stdio by default and supports explicit, owner-only HTTP on loopback. It offers no tools. [MCP Events](docs/engineering/events.md) is wired into the server without event types. There is no script executor, live delivery to Dot or security sandbox yet.
 
 ## Verify the workspace
 
@@ -23,6 +23,14 @@ npm start
 The server waits for an MCP client on stdin and answers on stdout. It stops when the client closes the input or on `SIGINT` or `SIGTERM`. Diagnostics go to stderr as JSON lines. Set `SENTINEL_MCP_LOG_LEVEL` to `debug`, `info`, `warn` or `error`. The default is `info`.
 
 To connect a client, use the command `node` with the absolute path to `dist/cli.js`. `npm run dev` runs the source without a build.
+
+### Optional loopback HTTP
+
+Run `npm start -- --help` for the HTTP settings. Once those settings are supplied, `npm start -- --http` starts HTTP instead of stdio. The MCP and health listeners use different loopback ports; this command does not set up a sign-in provider or make either port public.
+
+The MCP listener serves OAuth protected-resource metadata without a token. Only a verified bearer access token for the configured owner, resource and scope can reach `/mcp`. The header checks run before body access; the request body limit is 1 MiB and the limit on active exchanges is 16. HTTP discovery uses MCP revision `2026-07-28`, without sessions or an older handshake bridge.
+
+On the health port, `GET /healthz` reports liveness and `GET /readyz` reports local admission readiness, not provider or downstream health. On stop, readiness falls and admission closes before active work drains. The shared five-second cleanup budget also covers rollback during startup. The [MCP server rules](docs/engineering/mcp-server.md#streamable-http) describe the acceptance scenarios; tests use synthetic inputs on loopback, not a live sign-in or deployment.
 
 ## Where to work
 
